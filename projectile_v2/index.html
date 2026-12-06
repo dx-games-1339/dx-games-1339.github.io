@@ -1,0 +1,707 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pierce: projectile lab</title>
+<style>
+  :root { --bg:#0d1016; --panel:rgba(18,22,30,.9); --ink:#e9edf3; --dim:#8c97a8; --hot:#ffa63d; }
+  html, body { margin:0; height:100%; overflow:hidden; background:var(--bg); color:var(--ink);
+    font-family:"Avenir Next","Segoe UI",system-ui,sans-serif; }
+  canvas { display:block; cursor:grab; touch-action:none; }
+  .opt { display:flex; gap:8px; align-items:center; font-size:13px; color:var(--dim); cursor:pointer; }
+  .opt input { accent-color:var(--hot); }
+  .tip { max-width:230px; font-size:12px; line-height:1.4; color:var(--dim); }
+  #hud { position:fixed; top:14px; left:14px; display:flex; flex-direction:column; gap:10px; align-items:flex-start; }
+  button, select { font:inherit; color:var(--ink); background:var(--panel); border:1px solid #3a4454;
+    border-radius:8px; padding:8px 14px; cursor:pointer; }
+  button:hover, select:hover, button:focus-visible, select:focus-visible { border-color:var(--hot); outline:none; }
+  #fire { background:var(--hot); color:#1b1204; border-color:var(--hot); font-weight:700; font-size:16px; padding:10px 26px; }
+  #eta { font-size:14px; color:var(--dim); font-variant-numeric:tabular-nums; }
+  #panel { position:fixed; top:0; right:0; bottom:0; width:270px; overflow-y:auto; box-sizing:border-box;
+    padding:10px 16px 16px; background:var(--panel); border-left:1px solid #2a3240; font-size:13px; }
+  summary { cursor:pointer; padding:8px 0 4px; font-weight:700; font-size:14px; }
+  .row { display:grid; grid-template-columns:1fr auto; gap:2px 8px; align-items:center; margin:7px 0; color:var(--dim); }
+  .row output { color:var(--ink); font-variant-numeric:tabular-nums; }
+  .row input[type=range] { grid-column:1/-1; width:100%; accent-color:var(--hot); }
+  .row input[type=checkbox] { accent-color:var(--hot); width:18px; height:18px; margin:0; }
+  .row input[type=color] { width:38px; height:24px; padding:0; border:1px solid #3a4454; background:none; }
+  #reset, #clear { width:100%; margin-top:12px; }
+  #reset { margin-top:8px; }
+  #panel.closed { display:none; }
+  @media (max-width:700px) {
+    #panel { top:auto; left:0; width:auto; max-height:40vh; border-left:0; border-top:1px solid #2a3240; border-radius:14px 14px 0 0; }
+    #hud { top:8px; left:8px; gap:6px; }
+    #hud .tip { display:none; }
+    button, select { padding:6px 10px; font-size:14px; }
+    #fire { font-size:15px; padding:8px 18px; }
+  }
+</style>
+</head>
+<body>
+<div id="hud">
+  <button id="fire" type="button">Fire (Space)</button>
+  <button id="pause" type="button">Pause (P)</button>
+  <button id="toggle" type="button" aria-controls="panel" aria-expanded="true">Hide settings</button>
+  <select id="view" aria-label="Camera view">
+    <option value="back">Back of cube + launcher</option>
+    <option value="side">Side view</option>
+    <option value="behind">Behind launcher</option>
+    <option value="close">Impact close-up</option>
+  </select>
+  <label class="opt"><input type="checkbox" id="rand" checked> Randomize aim after each shot</label>
+  <label class="opt"><input type="checkbox" id="shieldChk" checked> Shield</label>
+  <div id="eta"></div>
+  <div class="tip">Hold the left mouse button and drag to look around. W A S D moves the camera, Q and E go down and up. P pauses.</div>
+</div>
+<div id="panel"><button id="clear" type="button">Clear damage marks</button><button id="reset" type="button">Reset to defaults</button></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+(() => {
+const $ = id => document.getElementById(id);
+const V3 = THREE.Vector3;
+
+// ---------- Layout: launcher distance is derived from the 1.33 s requirement ----------
+const H = 1.5;                       // cube half-size (cube is 3 x 3 x 3, static, solid)
+const DEFAULT_SPEED = 40;            // units per second (launcher distance = this × 1.33 s)
+const IMPACT_TIME = 1.33;            // seconds from launch to touching the cube at default speed
+const LAUNCH = new V3(0, 0, H + DEFAULT_SPEED * IMPACT_TIME);   // fixed single launch point
+
+// ---------- Settings (label, unit, min, max, step, default; colours: key, label, 'color', default) ----------
+// One penetration-burst group = one set of sliders (keys start with the prefix: burst, burst2)
+const burstRows = (p, d) => [
+  [p + 'Count', 'Particles', '', 0, 200, 1, d.count],
+  [p + 'Spread', 'Spread', '°', 0, 80, 1, d.spread],
+  [p + 'Speed', 'Velocity vs projectile', '%', 5, 100, 1, d.speed],
+  [p + 'Life', 'Fade time', 's', 0.2, 3, 0.1, d.life],
+  [p + 'Size', 'Particle size', '', 0.05, 0.5, 0.01, d.size],
+  [p + 'Bright', 'Brightness', '', 0.2, 2, 0.05, d.bright],
+  [p + 'Color', 'Colour', 'color', d.color]
+];
+
+const SPEC = [
+  ['Projectile', [
+    ['speed', 'Speed', 'u/s', 5, 60, 0.5, DEFAULT_SPEED],
+    ['aimX', 'Aim horizontal', '', -1.3, 1.3, 0.05, 0],
+    ['aimY', 'Aim vertical', '', -1.3, 1.3, 0.05, 0],
+    ['timeScale', 'Time scale', '×', 0.1, 1.5, 0.05, 1]]],
+  ['Core', [
+    ['coreSize', 'Radius', '', 0.02, 0.6, 0.01, 0.06],
+    ['coreLength', 'Length', '', 0.1, 3, 0.05, 0.9],
+    ['coreColor', 'Colour', 'color', '#fff3d6'],
+    ['stopTrail', 'Stop trail after hit', 'check', false]]],
+  ['Outer halo', [
+    ['haloSize', 'Size', '', 0.1, 3, 0.05, 1.65],
+    ['haloOpacity', 'Opacity', '', 0, 1, 0.05, 0.9],
+    ['haloColor', 'Colour', 'color', '#ff8093']]],
+  ['Trail', [
+    ['trailSize', 'Particle size', '', 0.05, 0.8, 0.01, 0.14],
+    ['trailDensity', 'Density (particles per unit)', '', 2, 40, 1, 15],
+    ['trailFade', 'Particle fade time', 's', 0.2, 6, 0.1, 5.4],
+    ['trailOpacity', 'Opacity', '', 0, 1, 0.01, 0.37],
+    ['trailColor', 'Colour', 'color', '#ffffff']]],
+  ['Contact effect', [
+    ['contactCount', 'Smoke puffs', '', 0, 80, 1, 26],
+    ['contactSize', 'Puff size', '', 0.2, 2, 0.05, 0.8],
+    ['contactFlash', 'Light flash', '', 0, 3, 0.1, 1.2],
+    ['flashColor', 'Flash colour (contact and exit)', 'color', '#fff3d6']]],
+  ['Penetration burst, group 1', burstRows('burst',
+    { count: 70, spread: 12, speed: 22, life: 2.3, size: 0.16, bright: 0.9, color: '#ffa63d' })],
+  ['Penetration burst, group 2', burstRows('burst2',
+    { count: 30, spread: 28, speed: 70, life: 1, size: 0.16, bright: 1.2, color: '#fbe7cb' })],
+  ['Exit smoke emitter', [
+    ['smokeRate', 'Emission rate (puffs per second)', '', 0, 60, 1, 18],
+    ['smokeDuration', 'Emitter duration', 's', 0.5, 15, 0.5, 4],
+    ['smokeSize', 'Puff size', '', 0.1, 2, 0.05, 0.6],
+    ['smokeLife', 'Puff fade time', 's', 0.5, 6, 0.1, 2.5],
+    ['smokeOpacity', 'Opacity', '', 0, 1, 0.05, 0.35],
+    ['smokeColor', 'Colour', 'color', '#9aa0a8']]],
+  ['Damage', [
+    ['impactSize', 'Impact zone size (× projectile)', '×', 0.2, 4, 0.05, 1.2]]],
+  ['Surface heating', [
+    ['heatSize', 'Size (× projectile radius)', '×', 0.2, 4, 0.05, 1.6],
+    ['heatBrightness', 'Brightness', '', 0, 3, 0.05, 1.4],
+    ['heatColor', 'Colour', 'color', '#ff2a00'],
+    ['heatTime', 'Fading time', 's', 0.5, 20, 0.5, 16],
+    ['heatFlashSize', 'Exit flash size (× heat spot)', '×', 1, 20, 0.5, 4],
+    ['heatFlashBright', 'Exit flash brightness', '', 0, 2, 0.05, 2],
+    ['heatFlashTime', 'Exit flash time', 's', 0.05, 1.5, 0.05, 1.5]]],
+  ['Shield', [
+    ['shieldOpacity', 'Opacity', '', 0, 2, 0.01, 0.4],
+    ['shieldColor', 'Colour', 'color', '#4fc3ff'],
+    ['shieldPulse', 'Pulse depth', '', 0, 1, 0.05, 0.3],
+    ['shieldPulseSpeed', 'Pulse speed', 'rad/s', 0.2, 8, 0.1, 0.2],
+    ['shieldDistort', 'Hit distortion', '', 0, 1, 0.01, 0.25],
+    ['shieldRipple', 'Distortion time', 's', 0.2, 3, 0.1, 2.5],
+    ['shieldStrongEvery', 'Strong pulse every', 's', 1, 60, 1, 11],
+    ['shieldStrongDur', 'Strong pulse duration', 's', 0.3, 5, 0.1, 5],
+    ['shieldVib', 'Strong pulse vibration', '', 0, 0.2, 0.005, 0.035],
+    ['shieldRegen', 'Regeneration after no hits', 's', 0.5, 30, 0.5, 5]]]
+];
+
+const cfg = {}, inputs = {};
+const panel = $('panel');
+for (const [title, rows] of SPEC) {
+  const d = document.createElement('details'); d.open = true;
+  d.innerHTML = '<summary>' + title + '</summary>';
+  for (const r of rows) {
+    const [key, label, unit] = r, isC = unit === 'color', isB = unit === 'check';
+    const [min, max, step, def] = (isC || isB) ? [0, 0, 0, r[3]] : r.slice(3);
+    cfg[key] = def;
+    const row = document.createElement('label'); row.className = 'row';
+    const name = document.createElement('span'); name.textContent = label;
+    const inp = document.createElement('input');
+    inp.type = isC ? 'color' : isB ? 'checkbox' : 'range';
+    if (!isC && !isB) { inp.min = min; inp.max = max; inp.step = step; }
+    if (isB) inp.checked = def; else inp.value = def;
+    const out = document.createElement('output');
+    const show = () => { out.textContent = (isC || isB) ? '' : (+inp.value) + (unit ? ' ' + unit : ''); };
+    inp.addEventListener('input', () => { cfg[key] = isB ? inp.checked : isC ? inp.value : +inp.value; show(); apply(); });
+    inputs[key] = { inp, show, def, isC, isB };
+    show();
+    row.append(name);
+    if (!isC && !isB) row.append(out);
+    row.append(inp);
+    d.append(row);
+  }
+  panel.insertBefore(d, $('clear'));
+}
+$('clear').onclick = () => { clearDamage(); shieldTarget = 1; };   // also restores the shield
+$('reset').onclick = () => {
+  for (const k in inputs) { const i = inputs[k]; if (i.isB) i.inp.checked = i.def; else i.inp.value = i.def; cfg[k] = (i.isC || i.isB) ? i.def : +i.def; i.show(); }
+  apply();
+};
+
+// ---------- Scene ----------
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x0d1016);
+scene.fog = new THREE.Fog(0x0d1016, 70, 160);
+const camera = new THREE.PerspectiveCamera(45, 1, 0.1, 200);
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, matchMedia('(pointer:coarse)').matches ? 1.5 : 2));   // lighter on phones: lots of additive overdraw
+document.body.appendChild(renderer.domElement);
+
+scene.add(new THREE.AmbientLight(0x8a9bb8, 0.65));
+const sun = new THREE.DirectionalLight(0xffffff, 0.9); sun.position.set(6, 10, 8); scene.add(sun);
+const projLight = new THREE.PointLight(0xffa63d, 0, 12, 2); scene.add(projLight);   // follows the projectile
+const fxLight = new THREE.PointLight(0xffa63d, 0, 10, 2); scene.add(fxLight);        // contact / exit flash
+
+const grid = new THREE.GridHelper(160, 160, 0x2b3544, 0x1a212b); grid.position.y = -H; scene.add(grid);
+
+// The cube: one solid, static box. Each face has its own canvas texture, so damage is only a colour change.
+const FACE = 512, BASE_COLOR = '#56677f';
+const faces = [];
+for (let i = 0; i < 6; i++) {
+  const c = document.createElement('canvas'); c.width = c.height = FACE;      // colour layer (damage spots)
+  const hc = document.createElement('canvas'); hc.width = hc.height = FACE;    // glow layer (heating)
+  const tex = new THREE.CanvasTexture(c), htex = new THREE.CanvasTexture(hc);
+  tex.anisotropy = renderer.capabilities.getMaxAnisotropy();
+  faces.push({ ctx: c.getContext('2d'), tex, hctx: hc.getContext('2d'), htex, heat: [], heatDirty: true,
+    mat: new THREE.MeshStandardMaterial({ map: tex, emissive: 0xffffff, emissiveMap: htex, roughness: 0.55, metalness: 0.3 }) });
+}
+function clearDamage() {
+  for (const f of faces) {
+    f.ctx.fillStyle = BASE_COLOR; f.ctx.fillRect(0, 0, FACE, FACE); f.tex.needsUpdate = true;
+    f.heat.length = 0; f.heatDirty = true;
+  }
+}
+clearDamage();
+const cube = new THREE.Mesh(new THREE.BoxGeometry(2 * H, 2 * H, 2 * H), faces.map(f => f.mat));
+scene.add(cube);
+
+// Paint a black spot where a ray from `origin` along `dir` first meets the cube surface
+const damageRay = new THREE.Raycaster();
+function damageAt(origin, dir) {
+  damageRay.set(origin, dir);
+  const hit = damageRay.intersectObject(cube)[0];
+  if (!hit || !hit.uv) return;
+  const f = faces[hit.face.materialIndex];
+  const radius = (cfg.impactSize * cfg.coreSize) * FACE / (2 * H);   // spot diameter = impactSize × projectile diameter
+  f.ctx.fillStyle = '#000';
+  f.ctx.beginPath(); f.ctx.arc(hit.uv.x * FACE, (1 - hit.uv.y) * FACE, radius, 0, Math.PI * 2); f.ctx.fill();
+  f.tex.needsUpdate = true;
+  // heating glow at the same spot: size = heatSize × projectile radius
+  f.heat.push({ x: hit.uv.x * FACE, y: (1 - hit.uv.y) * FACE, r: cfg.heatSize * cfg.coreSize * FACE / (2 * H), age: 0 });
+}
+
+// Heat colour over its life: almost white, then cools to the chosen colour, then to black
+const HOT = new THREE.Color(0xfff2dc), BLACK = new THREE.Color(0x000000), heatTmp = new THREE.Color(), heatTmp2 = new THREE.Color();
+const HEAT_SPLIT = 0.3;              // share of the fade time spent going from white to the chosen colour
+function heatColor(k) {
+  if (k < HEAT_SPLIT) return heatTmp.copy(HOT).lerp(heatTmp2.set(cfg.heatColor), k / HEAT_SPLIT);
+  return heatTmp.set(cfg.heatColor).lerp(BLACK, (k - HEAT_SPLIT) / (1 - HEAT_SPLIT));
+}
+function updateHeat(dt) {
+  for (const f of faces) {
+    if (!f.heat.length && !f.heatDirty) continue;
+    const g = f.hctx;
+    g.globalCompositeOperation = 'source-over'; g.fillStyle = '#000'; g.fillRect(0, 0, FACE, FACE);
+    g.globalCompositeOperation = 'lighter';                          // overlapping hot spots add up
+    for (let i = f.heat.length - 1; i >= 0; i--) {
+      const s = f.heat[i];
+      s.age += dt;
+      const k = s.age / cfg.heatTime;
+      if (k >= 1) { f.heat.splice(i, 1); continue; }
+      const c = heatColor(k), rgb = Math.round(c.r * 255) + ',' + Math.round(c.g * 255) + ',' + Math.round(c.b * 255);
+      const gr = g.createRadialGradient(s.x, s.y, 0, s.x, s.y, s.r);
+      gr.addColorStop(0, 'rgba(' + rgb + ',1)'); gr.addColorStop(0.7, 'rgba(' + rgb + ',.9)'); gr.addColorStop(1, 'rgba(' + rgb + ',0)');
+      g.fillStyle = gr; g.beginPath(); g.arc(s.x, s.y, s.r, 0, Math.PI * 2); g.fill();
+    }
+    f.htex.needsUpdate = true; f.heatDirty = false;
+  }
+}
+const edges = new THREE.LineSegments(new THREE.EdgesGeometry(cube.geometry),
+  new THREE.LineBasicMaterial({ color: 0xa6bbd6, transparent: true, opacity: 0.45 }));
+scene.add(edges);
+
+// Shield: glowing sphere that fully encloses the cube (corner distance H√3) with a gap of 0.7
+const SHIELD_R = H * Math.sqrt(3) + 0.7;
+const RIPPLE_GLSL = `
+uniform vec4 uHits[8];               // xyz = hit direction on the sphere, w = age (negative = unused)
+uniform float uRipT;
+float ripple(vec3 dir) {
+  float s = 0.0;
+  for (int i = 0; i < 8; i++) {
+    float age = uHits[i].w;
+    if (age < 0.0) continue;
+    float k = age / uRipT;
+    float ang = acos(clamp(dot(dir, uHits[i].xyz), -1.0, 1.0));
+    float x = ang - k * 1.5708;                              // front reaches the equator exactly when the effect ends
+    float fade = (1.0 - k) * (1.0 - k);
+    float hemi = 1.0 - smoothstep(1.1, 1.5708, ang);         // wave is cut to zero at the equator
+    s += sin(x * 14.0) * exp(-x * x * 18.0) * fade * hemi * 0.6;   // expanding ring wave
+    s -= exp(-ang * ang * 40.0) * fade * 1.2;                // dent at the impact point
+  }
+  return s;
+}`;
+const shieldMat = new THREE.ShaderMaterial({
+  transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending,
+  uniforms: {
+    uHits: { value: Array.from({ length: 8 }, () => new THREE.Vector4(0, 0, 0, -1)) },
+    uRipT: { value: 1.2 }, uAmp: { value: 0.25 }, uTime: { value: 0 },
+    uColor: { value: new THREE.Color('#4fc3ff') }, uOpacity: { value: 0.22 }, uLevel: { value: 1 },
+    uPulse: { value: 0.3 }, uPulseSpeed: { value: 0.2 },
+    uStrongEvery: { value: 11 }, uStrongDur: { value: 1.5 }, uVib: { value: 0.04 }
+  },
+  vertexShader: RIPPLE_GLSL + `
+uniform float uAmp, uTime, uStrongEvery, uStrongDur, uVib;
+varying vec3 vNormal; varying vec3 vViewPos; varying float vR, vEnv, vVib;
+void main() {
+  vec3 dir = normalize(position);
+  vR = ripple(dir);
+  // strong pulse: window at the end of every uStrongEvery seconds, envelope 0 -> 1 -> 0
+  float dur = min(uStrongDur, uStrongEvery);
+  float ph = mod(uTime, uStrongEvery) - (uStrongEvery - dur);
+  vEnv = ph > 0.0 ? sin(3.14159 * ph / dur) : 0.0;
+  vVib = (sin(dir.x * 5.0 + uTime * 6.0) + sin(dir.y * 6.0 - uTime * 5.0) + sin(dir.z * 5.5 + uTime * 7.0)) / 3.0;   // slow, broad waves
+  vec4 mv = modelViewMatrix * vec4(position + dir * (vR * uAmp + vVib * uVib * vEnv), 1.0);
+  vViewPos = mv.xyz;
+  vNormal = normalize(normalMatrix * normal);
+  gl_Position = projectionMatrix * mv;
+}`,
+  fragmentShader: `
+uniform vec3 uColor; uniform float uOpacity, uLevel, uTime, uPulse, uPulseSpeed;
+varying vec3 vNormal; varying vec3 vViewPos; varying float vR, vEnv, vVib;
+void main() {
+  float fres = pow(1.0 - abs(dot(normalize(vNormal), normalize(-vViewPos))), 2.5);
+  float pulse = 1.0 + uPulse * sin(uTime * uPulseSpeed);
+  pulse = mix(pulse, 3.0 * (1.0 + uPulse), vEnv);          // strong pulse peaks at 3x the max normal opacity
+  float hit = abs(vR);
+  float a = uOpacity * uLevel * pulse * (0.45 + 1.4 * fres) * (1.0 + 0.35 * vVib * vEnv) + hit * 0.5;
+  gl_FragColor = vec4(uColor + vec3(hit) * 0.6, clamp(a, 0.0, 1.0));
+}`
+});
+const shield = new THREE.Mesh(new THREE.SphereGeometry(SHIELD_R, 96, 64), shieldMat);
+scene.add(shield);
+let shieldTarget = 1, shieldLevel = 1, shieldIdle = 0;   // opacity multiplier: halves on each hit, eased smoothly
+const shieldHits = [];               // active impact ripples: { dir, age }
+
+// Launcher marker + aim guide
+for (const r of [0.38, 0.24]) {
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(r, 0.035, 8, 32), new THREE.MeshBasicMaterial({ color: 0xffa63d }));
+  ring.position.copy(LAUNCH); ring.position.z += r === 0.24 ? 0.25 : 0; scene.add(ring);
+}
+const aimLine = new THREE.Line(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.18 }));
+scene.add(aimLine);
+
+// ---------- Shared projectile resources ----------
+function softTexture() {
+  const c = document.createElement('canvas'); c.width = c.height = 64;
+  const g = c.getContext('2d'), grad = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+  grad.addColorStop(0, 'rgba(255,255,255,1)'); grad.addColorStop(0.4, 'rgba(255,255,255,.45)'); grad.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = grad; g.fillRect(0, 0, 64, 64);
+  return new THREE.CanvasTexture(c);
+}
+const soft = softTexture();
+const coreGeo = new THREE.CylinderGeometry(1, 1, 1, 24, 1);   // scaled to radius × length, axis along travel
+const coreMat = new THREE.MeshBasicMaterial();
+const haloMat = new THREE.SpriteMaterial({ map: soft, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false });
+const UP = new V3(0, 1, 0);
+
+// ---------- Geometry helpers ----------
+const aimDir = () => new V3(cfg.aimX, cfg.aimY, H).sub(LAUNCH).normalize();
+
+function rayBox(o, d) {              // slab test against the static cube
+  let tmin = -Infinity, tmax = Infinity, axis = 'z', outAxis = 'z';
+  for (const k of ['x', 'y', 'z']) {
+    if (Math.abs(d[k]) < 1e-9) { if (Math.abs(o[k]) > H) return null; continue; }
+    let a = (-H - o[k]) / d[k], b = (H - o[k]) / d[k];
+    if (a > b) [a, b] = [b, a];
+    if (a > tmin) { tmin = a; axis = k; }
+    if (b < tmax) { tmax = b; outAxis = k; }
+  }
+  return tmax >= tmin && tmax > 0 ? { tIn: Math.max(tmin, 0), tOut: tmax, axis, outAxis } : null;
+}
+
+function raySphere(o, d, R) {        // distance to the first sphere hit (sphere at origin), or null
+  const b = o.dot(d), disc = b * b - (o.lengthSq() - R * R);
+  if (disc < 0) return null;
+  const t = -b - Math.sqrt(disc);
+  return t > 0 ? t : null;
+}
+
+function rndVec() {
+  const v = new V3(Math.random() * 2 - 1, Math.random() * 2 - 1, Math.random() * 2 - 1);
+  return v.lengthSq() > 1e-4 ? v.normalize() : v.set(0, 1, 0);
+}
+
+function apply() {
+  coreMat.color.set(cfg.coreColor);
+  haloMat.color.set(cfg.haloColor); haloMat.opacity = cfg.haloOpacity;
+  projLight.color.set(cfg.haloColor); fxLight.color.set(cfg.flashColor);
+  for (const f of faces) f.mat.emissiveIntensity = cfg.heatBrightness;
+  const su = shieldMat.uniforms;
+  shield.visible = cfg.shieldOn;
+  su.uColor.value.set(cfg.shieldColor); su.uOpacity.value = cfg.shieldOpacity * 0.044;   // slider 0..2; 0.4 is the current look, 2 is twice the previous max
+  su.uPulse.value = cfg.shieldPulse; su.uPulseSpeed.value = cfg.shieldPulseSpeed;
+  su.uAmp.value = cfg.shieldDistort; su.uRipT.value = cfg.shieldRipple;
+  su.uStrongEvery.value = cfg.shieldStrongEvery; su.uStrongDur.value = cfg.shieldStrongDur; su.uVib.value = cfg.shieldVib;
+  const d = aimDir(), rb = rayBox(LAUNCH, d);
+  aimLine.geometry.setFromPoints([LAUNCH, LAUNCH.clone().addScaledVector(d, rb.tIn)]);
+  $('eta').textContent = 'Impact in ' + (rb.tIn / (cfg.speed * cfg.timeScale)).toFixed(2) + ' s';
+}
+
+// ---------- Particles ----------
+const parts = [];
+function spawn(pos, vel, s0, s1, life, color, additive, op, drag, rise) {
+  const m = new THREE.SpriteMaterial({ map: soft, color, transparent: true, opacity: op, depthWrite: false,
+    blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending });
+  const s = new THREE.Sprite(m); s.position.copy(pos); s.scale.setScalar(s0); scene.add(s);
+  parts.push({ s, m, vel, s0, s1, life, age: 0, op, drag, rise });
+}
+let flashI = 0;
+function flashAt(pos, amount) { fxLight.position.copy(pos); flashI = amount * 6; }
+
+function shieldHitFx(p) {
+  const pt = LAUNCH.clone().addScaledVector(p.dir, p.shieldT);
+  if (shieldHits.length >= 8) shieldHits.shift();
+  shieldHits.push({ dir: pt.clone().normalize(), age: 0 });
+  shieldTarget *= 0.5; shieldIdle = 0;
+  spawn(pt, new V3(), 0.4, 2.2, 0.3, cfg.shieldColor, true, 0.9, 0, 0);
+}
+function updateShield(dt) {
+  const u = shieldMat.uniforms;
+  u.uTime.value += dt;
+  shieldIdle += dt;
+  if (shieldIdle >= cfg.shieldRegen) shieldTarget = 1;                 // not hit for X seconds: regenerate fully
+  shieldLevel += (shieldTarget - shieldLevel) * Math.min(1, dt * (shieldTarget > shieldLevel ? 1.5 : 6));   // regrows slower than it drops
+  u.uLevel.value = shieldLevel;
+  for (let i = shieldHits.length - 1; i >= 0; i--) {
+    shieldHits[i].age += dt;
+    if (shieldHits[i].age >= cfg.shieldRipple) shieldHits.splice(i, 1);
+  }
+  for (let i = 0; i < 8; i++) {
+    const h = shieldHits[i], v = u.uHits.value[i];
+    if (h) v.set(h.dir.x, h.dir.y, h.dir.z, h.age); else v.set(0, 0, 0, -1);
+  }
+}
+
+function contactFx(p) {
+  const pt = LAUNCH.clone().addScaledVector(p.dir, p.rb.tIn);
+  damageAt(LAUNCH, p.dir);                                    // entry spot
+  const n = new V3(); n[p.rb.axis] = -Math.sign(p.dir[p.rb.axis]);   // outward face normal
+  for (let i = 0; i < cfg.contactCount; i++) {
+    const v = rndVec().multiplyScalar(0.9);
+    if (v.dot(n) < 0) v.addScaledVector(n, -2 * v.dot(n));
+    v.addScaledVector(n, 0.6 + Math.random() * 1.8);
+    spawn(pt.clone().addScaledVector(n, 0.05), v, cfg.contactSize * 0.4, cfg.contactSize * (1.3 + Math.random()),
+      0.9 + Math.random() * 0.9, 0x959ba5, false, 0.5, 1.2, 0.35);
+  }
+  if (cfg.contactFlash > 0) {
+    spawn(pt.clone().addScaledVector(n, 0.08), new V3(), cfg.contactSize, cfg.contactSize * 3.4, 0.2,
+      cfg.flashColor, true, Math.min(1, cfg.contactFlash), 0, 0);
+    flashAt(pt.clone().addScaledVector(n, 0.7), cfg.contactFlash);
+  }
+}
+
+// Exit smoke: an emitter left at the exit hole that puffs smoke outward and tapers off over its duration
+const smokers = [];
+function updateSmokers(dt) {
+  for (let i = smokers.length - 1; i >= 0; i--) {
+    const e = smokers[i];
+    e.age += dt;
+    if (e.age >= cfg.smokeDuration) { smokers.splice(i, 1); continue; }
+    e.acc += cfg.smokeRate * (1 - e.age / cfg.smokeDuration) * dt;
+    while (e.acc >= 1) {
+      e.acc -= 1;
+      const v = rndVec().multiplyScalar(0.35);
+      if (v.dot(e.n) < 0) v.addScaledVector(e.n, -2 * v.dot(e.n));
+      v.addScaledVector(e.n, 0.5 + Math.random() * 0.9);
+      const at = e.pos.clone().addScaledVector(e.n, 0.04).addScaledVector(rndVec(), 0.05 + cfg.coreSize);
+      spawn(at, v, cfg.smokeSize * 0.4, cfg.smokeSize * (1.4 + Math.random()), cfg.smokeLife * (0.7 + 0.3 * Math.random()),
+        cfg.smokeColor, false, cfg.smokeOpacity, 0.9, 0.3);
+    }
+  }
+}
+
+function emitBurst(p, pt, k) {       // k = config prefix of the group
+  const base = cfg.speed * cfg[k + 'Speed'] / 100, spread = cfg[k + 'Spread'] * Math.PI / 180;
+  const tint = new THREE.Color(cfg[k + 'Color']), white = new THREE.Color(1, 1, 1);
+  for (let i = 0; i < cfg[k + 'Count']; i++) {
+    const perp = rndVec(); perp.addScaledVector(p.dir, -perp.dot(p.dir)).normalize();
+    const ang = spread * Math.random();
+    const v = p.dir.clone().multiplyScalar(Math.cos(ang)).addScaledVector(perp, Math.sin(ang))
+      .multiplyScalar(base * (0.55 + 0.45 * Math.random()));
+    const start = pt.clone().addScaledVector(p.dir, 0.03).addScaledVector(rndVec(), cfg.coreSize * 0.6);
+    spawn(start, v, cfg[k + 'Size'], cfg[k + 'Size'] * 0.3, cfg[k + 'Life'] * (0.6 + 0.4 * Math.random()),
+      tint.clone().lerp(white, Math.random() * 0.5), true, cfg[k + 'Bright'], 0.5, 0);
+  }
+}
+
+function burstFx(p) {
+  const pt = LAUNCH.clone().addScaledVector(p.dir, p.rb.tOut);
+  damageAt(LAUNCH.clone().addScaledVector(p.dir, p.rb.tOut + 0.5), p.dir.clone().negate());   // exit spot
+  const exitN = new V3(); exitN[p.rb.outAxis] = Math.sign(p.dir[p.rb.outAxis]);   // outward normal of the exit face
+  smokers.push({ pos: pt.clone(), n: exitN, age: 0, acc: 0 });
+  emitBurst(p, pt, 'burst');         // group 1
+  emitBurst(p, pt, 'burst2');        // group 2: its own sliders, brighter and wider by default
+  if (cfg.heatFlashBright > 0) {     // exit flash: follows the surface heating spot (same position, size and colours)
+    const at = pt.clone().addScaledVector(exitN, 0.06), d = 2 * cfg.heatSize * cfg.coreSize * cfg.heatFlashSize;
+    spawn(at, new V3(), d * 0.6, d, cfg.heatFlashTime, cfg.heatColor, true, cfg.heatFlashBright, 0, 0);               // bloom in the heat colour
+    spawn(at, new V3(), d * 0.3, d * 0.55, cfg.heatFlashTime * 0.4, 0xfff2dc, true, Math.min(1, cfg.heatFlashBright), 0, 0);   // white-hot core, as the heat spot starts
+  }
+}
+
+// ---------- Projectiles ----------
+const projectiles = [];
+function fire() {
+  const dir = aimDir(), rb = rayBox(LAUNCH, dir);
+  const core = new THREE.Mesh(coreGeo, coreMat), halo = new THREE.Sprite(haloMat);
+  scene.add(core, halo);
+  // p.t is the distance travelled by the nose; the cylinder body extends backwards from it
+  projectiles.push({ dir, rb, t: 0, emit: 0, pos: LAUNCH.clone(), core, halo, contact: false, exited: false,
+    shieldT: raySphere(LAUNCH, dir, SHIELD_R), shieldHit: false });
+  if ($('rand').checked) randomizeAim();                            // choose the aim for the next shot
+}
+
+// New random aim per axis, at least 0.5 away from the previous value (picked on the sliders' 0.05 grid)
+function randomizeAim() {
+  for (const key of ['aimX', 'aimY']) {
+    const old = cfg[key], options = [];
+    for (let k = -26; k <= 26; k++) { const c = k / 20; if (Math.abs(c - old) >= 0.5 - 1e-9) options.push(c); }
+    const v = options[Math.floor(Math.random() * options.length)];
+    const i = inputs[key]; i.inp.value = v; cfg[key] = v; i.show();
+  }
+  apply();
+}
+
+// Trail: particles left behind at fixed spacing along the path; each one fades on its own timer
+function emitTrail(p) {
+  if (parts.length > 9000) { p.emit = p.t; return; }               // safety cap on live particles
+  const stop = cfg.stopTrail && p.contact;                          // after first impact: only emit up to the cube surface
+  const limit = stop ? Math.min(p.t, p.rb.tIn) : p.t;
+  const step = 1 / cfg.trailDensity, col = new THREE.Color(cfg.trailColor);
+  while (p.emit + step <= limit) {
+    p.emit += step;
+    const at = LAUNCH.clone().addScaledVector(p.dir, p.emit - cfg.coreLength);   // from the rear of the core
+    if (Math.abs(at.x) < H && Math.abs(at.y) < H && Math.abs(at.z) < H) continue; // inside the cube: hidden anyway
+    at.addScaledVector(rndVec(), cfg.trailSize * 0.15);
+    spawn(at, new V3(), cfg.trailSize, cfg.trailSize * 0.3, cfg.trailFade, col, true, cfg.trailOpacity, 0, 0);
+  }
+  if (stop) p.emit = p.t;
+}
+
+function update(dt) {
+  for (let i = projectiles.length - 1; i >= 0; i--) {
+    const p = projectiles[i];
+    p.t += cfg.speed * dt;
+    p.pos.copy(LAUNCH).addScaledVector(p.dir, p.t);                  // nose of the projectile
+    if (!p.shieldHit && p.shieldT !== null && p.t >= p.shieldT) { p.shieldHit = true; if (cfg.shieldOn) shieldHitFx(p); }
+    if (!p.contact && p.t >= p.rb.tIn) { p.contact = true; contactFx(p); }
+    if (!p.exited && p.t >= p.rb.tOut) { p.exited = true; burstFx(p); }
+    emitTrail(p);
+    const len = cfg.coreLength;
+    p.core.position.copy(p.pos).addScaledVector(p.dir, -len / 2);    // body extends backwards from the nose
+    p.core.quaternion.setFromUnitVectors(UP, p.dir);
+    p.core.scale.set(cfg.coreSize, len, cfg.coreSize);
+    p.halo.position.copy(p.core.position); p.halo.scale.setScalar(cfg.haloSize);
+    if (p.t > p.rb.tOut + 30) { scene.remove(p.core, p.halo); projectiles.splice(i, 1); }   // trail particles fade on their own
+  }
+  const live = projectiles[projectiles.length - 1];
+  if (live) projLight.position.copy(live.pos);
+  projLight.intensity = live ? 3 : 0;
+
+  for (let i = parts.length - 1; i >= 0; i--) {
+    const q = parts[i];
+    q.age += dt;
+    const k = q.age / q.life;
+    if (k >= 1) { scene.remove(q.s); q.m.dispose(); parts.splice(i, 1); continue; }
+    q.s.position.addScaledVector(q.vel, dt);
+    q.vel.multiplyScalar(Math.max(0, 1 - q.drag * dt)); q.vel.y += q.rise * dt;
+    q.s.scale.setScalar(q.s0 + (q.s1 - q.s0) * k);
+    q.m.opacity = q.op * (1 - k);
+  }
+  flashI *= Math.pow(0.002, dt); fxLight.intensity = flashI;
+  updateHeat(dt);
+  updateSmokers(dt);
+  updateShield(dt);
+}
+
+// ---------- Camera ----------
+const CORNERS = [];
+for (const x of [-H, H]) for (const y of [-H, H]) for (const z of [-H, H]) CORNERS.push(new V3(x, y, z));
+// Every view looks at the cube centre; it is then pulled back along its line until the cube and the `also` points
+// fit inside the part of the screen not covered by the settings panel.
+const VIEWS = {
+  back: { p: [4.5, 3, -9], t: [0, 0, 0], also: [LAUNCH] },   // close behind the cube, offset so the far launcher stays in frame beside it
+  side: { p: [45, 10, 0], t: [0, 0, 0], also: [new V3(0, 0, H + 25)] },
+  behind: { p: [3.5, 3, 65], t: [0, 0, 0] },
+  close: { p: [5.5, 2.5, 6.5], t: [0, 0, 0] }
+};
+let yaw = 0, pitch = 0;
+function applyLook() { camera.rotation.set(pitch, yaw, 0, 'YXZ'); }
+
+function setView() {                 // jump to a preset, then free-look takes over from there
+  const v = VIEWS[$('view').value], t = new V3(...v.t), p = new V3(...v.p), off = p.clone().sub(t);
+  const d = t.clone().sub(p).normalize();
+  yaw = Math.atan2(-d.x, -d.z); pitch = Math.asin(d.y);
+  applyLook();
+  const pts = [...CORNERS, ...(v.also || [])];
+  for (let i = 0; i < 80; i++) {     // pull back along the view line until everything fits (portrait phones need this)
+    camera.position.copy(t).addScaledVector(off, Math.pow(1.05, i));
+    if (fits(pts)) break;
+  }
+  userMoved = false;
+}
+function fits(pts) {
+  const o = obstruct();
+  const cx = -o.r / innerWidth, cy = o.b / innerHeight;            // centre of the uncovered area in NDC
+  const hx = 1 - o.r / innerWidth, hy = 1 - o.b / innerHeight;     // and its half size
+  camera.updateMatrixWorld();
+  for (const q of pts) {
+    const c = q.clone().applyMatrix4(camera.matrixWorldInverse);
+    if (c.z > -0.5) return false;                                  // at or behind the camera
+    const n = c.applyMatrix4(camera.projectionMatrix);
+    if (Math.abs(n.x - cx) > 0.9 * hx || Math.abs(n.y - cy) > 0.9 * hy) return false;   // inside the uncovered area, with margin
+  }
+  return true;
+}
+function obstruct() {                // part of the screen covered by the open settings panel
+  if (panel.classList.contains('closed')) return { r: 0, b: 0 };
+  return matchMedia('(max-width:700px)').matches ? { r: 0, b: panel.offsetHeight } : { r: panel.offsetWidth, b: 0 };
+}
+function frame() {                   // the view offset moves the optical axis to the centre of the uncovered area
+  const o = obstruct(), W = innerWidth, Hh = innerHeight;
+  camera.aspect = W / Hh;
+  camera.setViewOffset(W, Hh, o.r / 2, o.b / 2, W, Hh);
+  camera.updateProjectionMatrix();
+  renderer.setSize(W, Hh);
+}
+
+// Hold left mouse button (or drag a finger) on the scene to look around
+const canvas = renderer.domElement;
+const ptrs = new Map();              // active pointers (left mouse button or touches): id -> last position
+let pinch = 0, userMoved = false;
+const pinchDist = () => { const [a, b] = [...ptrs.values()]; return Math.hypot(a.x - b.x, a.y - b.y); };
+canvas.addEventListener('pointerdown', e => {
+  if (e.pointerType === 'mouse' && e.button !== 0) return;
+  ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  canvas.setPointerCapture(e.pointerId); canvas.style.cursor = 'grabbing';
+  if (ptrs.size === 2) pinch = pinchDist();
+});
+canvas.addEventListener('pointermove', e => {
+  const q = ptrs.get(e.pointerId);
+  if (!q) return;
+  const dx = e.clientX - q.x, dy = e.clientY - q.y;
+  q.x = e.clientX; q.y = e.clientY;
+  userMoved = true;
+  if (ptrs.size === 1) {             // one pointer: look around
+    yaw -= dx * 0.005;
+    pitch = Math.max(-1.5, Math.min(1.5, pitch - dy * 0.005));
+    applyLook();
+  } else if (ptrs.size === 2) {      // two fingers: pinch moves the camera forward / back
+    const dist = pinchDist(), cp = Math.cos(pitch);
+    camera.position.addScaledVector(new V3(-Math.sin(yaw) * cp, Math.sin(pitch), -Math.cos(yaw) * cp), (dist - pinch) * 0.08);
+    pinch = dist;
+  }
+});
+const stopDrag = e => { ptrs.delete(e.pointerId); if (!ptrs.size) canvas.style.cursor = 'grab'; };
+canvas.addEventListener('pointerup', stopDrag);
+canvas.addEventListener('pointercancel', stopDrag);
+
+// W A S D move the camera (Q and E go down and up)
+const keys = new Set();
+const MOVE_SPEED = 9;
+function moveCamera(dt) {
+  const f = (keys.has('KeyW') ? 1 : 0) - (keys.has('KeyS') ? 1 : 0);
+  const s = (keys.has('KeyD') ? 1 : 0) - (keys.has('KeyA') ? 1 : 0);
+  const u = (keys.has('KeyE') ? 1 : 0) - (keys.has('KeyQ') ? 1 : 0);
+  if (!f && !s && !u) return;
+  userMoved = true;
+  const cp = Math.cos(pitch);
+  const fwd = new V3(-Math.sin(yaw) * cp, Math.sin(pitch), -Math.cos(yaw) * cp);
+  const right = new V3(Math.cos(yaw), 0, -Math.sin(yaw));
+  camera.position.addScaledVector(fwd, f * MOVE_SPEED * dt)
+    .addScaledVector(right, s * MOVE_SPEED * dt)
+    .addScaledVector(UP, u * MOVE_SPEED * dt);
+}
+
+// ---------- Wiring ----------
+$('fire').addEventListener('click', fire);
+let paused = false;                  // freezes projectiles, particles and cooling; the camera still moves
+function togglePause() {
+  paused = !paused;
+  $('pause').textContent = paused ? 'Resume (P)' : 'Pause (P)';
+  $('pause').blur();
+}
+$('pause').addEventListener('click', togglePause);
+$('rand').addEventListener('change', e => e.target.blur());
+cfg.shieldOn = $('shieldChk').checked;
+$('shieldChk').addEventListener('change', e => { cfg.shieldOn = e.target.checked; apply(); e.target.blur(); });
+$('view').addEventListener('change', e => { setView(); e.target.blur(); });
+addEventListener('resize', () => { frame(); if (!userMoved) setView(); });   // re-frame on rotation unless the user moved the camera
+// Settings panel: collapsible, collapsed by default on phones
+const setPanel = open => {
+  panel.classList.toggle('closed', !open);
+  $('toggle').textContent = open ? 'Hide settings' : 'Settings';
+  $('toggle').setAttribute('aria-expanded', open);
+  frame(); if (!userMoved) setView();                 // re-centre for the new uncovered area
+};
+$('toggle').addEventListener('click', e => { setPanel(panel.classList.contains('closed')); e.target.blur(); });
+setPanel(!matchMedia('(max-width:700px), (pointer:coarse)').matches);   // open on desktop, collapsed on mobile
+addEventListener('keydown', e => {
+  if (e.target.tagName === 'SELECT') return;
+  if (['KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyQ', 'KeyE'].includes(e.code)) { keys.add(e.code); return; }
+  if (e.code === 'KeyP') { if (!e.repeat) togglePause(); return; }
+  if (e.code !== 'Space' || e.repeat || ['BUTTON', 'INPUT'].includes(e.target.tagName)) return;
+  e.preventDefault(); fire();
+});
+addEventListener('keyup', e => keys.delete(e.code));
+addEventListener('blur', () => keys.clear());
+
+let last = performance.now();
+(function loop(now) {
+  const raw = Math.min((now - last) / 1000, 0.05);   // real time: camera ignores the time-scale slider
+  last = now;
+  if (!paused) update(raw * cfg.timeScale);
+  moveCamera(raw);
+  renderer.render(scene, camera);
+  requestAnimationFrame(loop);
+})(last);
+
+frame(); setView(); apply();
+})();
+</script>
+</body>
+</html>

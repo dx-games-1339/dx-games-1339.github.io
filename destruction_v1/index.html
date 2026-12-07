@@ -1,0 +1,1483 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pierce: destruction lab</title>
+<style>
+  :root { --bg:#0d1016; --panel:rgba(18,22,30,.9); --ink:#e9edf3; --dim:#8c97a8; --hot:#ffa63d; --bar:0px; }
+  html, body { margin:0; height:100%; overflow:hidden; background:var(--bg); color:var(--ink);
+    font-family:"Avenir Next","Segoe UI",system-ui,sans-serif; }
+  canvas { display:block; cursor:grab; touch-action:none; }
+  .opt { display:flex; gap:8px; align-items:center; font-size:13px; color:var(--dim); cursor:pointer; }
+  .opt input { accent-color:var(--hot); }
+  .tip { max-width:230px; font-size:12px; line-height:1.4; color:var(--dim); }
+  #hud { position:fixed; top:calc(var(--bar) + 12px); left:14px; display:flex; flex-direction:column; gap:10px; align-items:flex-start; }
+  button, select { font:inherit; color:var(--ink); background:var(--panel); border:1px solid #3a4454;
+    border-radius:8px; padding:8px 14px; cursor:pointer; }
+  button:hover, select:hover, button:focus-visible, select:focus-visible { border-color:var(--hot); outline:none; }
+  #fire { background:var(--hot); color:#1b1204; border-color:var(--hot); font-weight:700; font-size:16px; padding:10px 26px; }
+  #firerow { display:flex; gap:10px; align-items:center; }
+  #revive { background:#3ecf6e; color:#06200f; border-color:#3ecf6e; font-weight:700; font-size:16px; padding:10px 22px; }
+  #revive:hover, #revive:focus-visible { border-color:#b8ffd0; }
+  #eta { font-size:14px; color:var(--dim); font-variant-numeric:tabular-nums; }
+  #panel { position:fixed; top:var(--bar); right:0; bottom:0; width:270px; overflow-y:auto; box-sizing:border-box;
+    padding:10px 16px 16px; background:var(--panel); border-left:1px solid #2a3240; font-size:13px; }
+  summary { cursor:pointer; padding:8px 0 4px; font-weight:700; font-size:14px; }
+  .choice { display:flex; flex-direction:column; gap:7px; margin:8px 0 12px; }
+  .choice > span { color:var(--dim); }
+  .choice .opt { color:var(--ink); }
+  .row { display:grid; grid-template-columns:1fr auto; gap:2px 8px; align-items:center; margin:7px 0; color:var(--dim); }
+  .row output { color:var(--ink); font-variant-numeric:tabular-nums; }
+  .row input[type=range] { grid-column:1/-1; width:100%; accent-color:var(--hot); }
+  .row input[type=checkbox] { accent-color:var(--hot); width:18px; height:18px; margin:0; }
+  .row input[type=color] { width:38px; height:24px; padding:0; border:1px solid #3a4454; background:none; }
+  #reset { width:100%; margin-top:12px; }
+  #reset { margin-top:8px; }
+  #panel.closed { display:none; }
+  [hidden] { display:none !important; }
+  @media (max-width:700px) {
+    #panel { top:auto; left:0; width:auto; max-height:40vh; border-left:0; border-top:1px solid #2a3240; border-radius:14px 14px 0 0; }
+    #hud { top:calc(var(--bar) + 6px); left:8px; gap:6px; }
+    #hud .tip { display:none; }
+    button, select { padding:6px 10px; font-size:14px; }
+    #fire { font-size:15px; padding:8px 18px; }
+    #revive { font-size:15px; padding:8px 16px; }
+  }
+  /* Phones and other touch devices: no keyboard/mouse hints, no impact-time or beam description line */
+  @media (max-width:700px), (pointer:coarse) {
+    #hud .tip, #hud #eta { display:none; }
+  }
+  /* Attention glow for the Fire button: one slow fade-in / fade-out, started by script */
+  @keyframes fireGlow {
+    0%   { box-shadow:0 0 0 0 rgba(255,166,61,0); filter:brightness(1); }
+    50%  { box-shadow:0 0 18px 6px rgba(255,166,61,.8); filter:brightness(1.25); }
+    100% { box-shadow:0 0 0 0 rgba(255,166,61,0); filter:brightness(1); }
+  }
+  #fire.attn { animation:fireGlow 2.4s ease-in-out 1; }
+  @media (prefers-reduced-motion: reduce) {
+    #fire.attn { animation:none; box-shadow:0 0 14px 5px rgba(255,166,61,.8); }
+  }
+</style>
+</head>
+<body>
+<div id="hud">
+  <div id="firerow"><button id="fire" type="button">Fire (Space)</button><button id="revive" type="button">Revive</button></div>
+  <button id="pause" type="button">Pause (P)</button>
+  <button id="toggle" type="button" aria-controls="panel" aria-expanded="true">Hide settings</button>
+  <select id="view" aria-label="Camera view">
+    <option value="back">Behind the orbit + launcher</option>
+    <option value="top">Top-down (orbit)</option>
+    <option value="closeback">Close-up behind target (follows)</option>
+    <option value="far">Far (side)</option>
+    <option value="behind">Behind launcher</option>
+    <option value="close">Impact close-up (follows)</option>
+  </select>
+  <label class="opt"><input type="checkbox" id="shieldChk" checked> Shield</label>
+  <label class="opt"><input type="checkbox" id="fogChk"> Fog</label>
+  <label class="opt"><input type="checkbox" id="bloomChk"> Bloom</label>
+  <div id="eta"></div>
+  <div class="tip">Hold the left mouse button and drag to look around. W A S D moves the camera, Q and E go down and up. P pauses.</div>
+</div>
+<div id="panel"><button id="reset" type="button">Reset to defaults</button></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<!-- Bloom post-processing (same three.js version). If these fail to load, the scene still renders, just without bloom. -->
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/shaders/CopyShader.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/shaders/LuminosityHighPassShader.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/EffectComposer.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/RenderPass.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/ShaderPass.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/MaskPass.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/UnrealBloomPass.js"></script>
+<script>
+(() => {
+const $ = id => document.getElementById(id);
+const V3 = THREE.Vector3;
+
+// ---------- Layout: launcher distance is derived from the 1.33 s requirement ----------
+const H = 1.5;                       // cube half-size (cube is 3 x 3 x 3, solid, flying a circular orbit)
+const DEFAULT_SPEED = 40;            // units per second (launcher distance = this × 1.33 s)
+const IMPACT_TIME = 1.33;            // seconds from launch to touching the cube at default speed
+const LAUNCH = new V3(0, 0, H + DEFAULT_SPEED * IMPACT_TIME);   // fixed single launch point
+const SPEED = DEFAULT_SPEED;         // the one projectile has a fixed speed
+const ORBIT_CENTER = new V3(0, 0, 0);                    // the cube orbits the origin, in the horizontal plane
+const LAUNCH_DIST = LAUNCH.distanceTo(ORBIT_CENTER);     // launch point to orbit centre
+const ORBIT_R_DEFAULT = Math.round(LAUNCH_DIST / 3 * 100) / 100;   // default orbit radius = 1/3 of that distance
+
+// ---------- Settings (label, unit, min, max, step, default; colours: key, label, 'color', default) ----------
+// One penetration-burst group = one set of sliders (keys start with the prefix: burst, burst2)
+const burstRows = (p, d) => [
+  [p + 'Count', 'Particles', '', 0, 200, 1, d.count],
+  [p + 'Spread', 'Spread', '°', 0, 80, 1, d.spread],
+  [p + 'Speed', 'Velocity vs projectile', '%', 5, 100, 1, d.speed],
+  [p + 'Life', 'Fade time', 's', 0.2, d.lifeMax || 3, 0.1, d.life],
+  [p + 'Size', 'Particle size', '', 0.05, 0.5, 0.01, d.size],
+  [p + 'Bright', 'Brightness', '', 0.2, 2, 0.05, d.bright],
+  [p + 'Color', 'Colour', 'color', d.color]
+];
+
+const SPEC = [
+  ['Target', [
+    ['impactType', 'Impact type', 'select', [['none', 'None'], ['damage', 'Damage'], ['degrade', 'Damage & degrade'], ['destruction', 'Destruction'], ['explosion', 'Explosion'], ['disassemble', 'Disassemble']], 'disassemble'],
+    ['orbitR', 'Orbit radius', 'u', 0, 40, 0.01, ORBIT_R_DEFAULT],
+    ['targetSpeed', 'Target movement speed', 'u/s', 0, 30, 0.1, 2],
+    ['aimRandom', 'Aim randomization (share of the main cuboid)', '', 0, 1, 0.05, 0.85],
+    ['shipBlocks', 'Ship blocks (cuboids)', '', 2, 20, 1, 2]]],
+  ['Engine', [
+    ['engineColor', 'Glow colour', 'color', '#4fb8ff'],
+    ['engineCoreColor', 'Core colour', 'color', '#e8f8ff'],
+    ['engineBright', 'Brightness', '', 0, 3, 0.05, 1],
+    ['engineSize', 'Glow size', '×', 0.2, 3, 0.05, 1],
+    ['engineNozzle', 'Nozzle plate size (× engine face)', '', 0.1, 1, 0.05, 0.8],
+    ['engineFlicker', 'Flicker depth', '', 0, 0.8, 0.01, 0.15],
+    ['engineFlickSpeed', 'Flicker speed', 'rad/s', 1, 60, 1, 21]]],
+  ['Engine trail', [
+    ['engTrailWidth', 'Width at the engine', '', 0.05, 2, 0.01, 1.28],
+    ['engTrailGrowth', 'Width at the tail (× start)', '×', 0, 6, 0.1, 2.2],
+    ['engTrailFade', 'Fade time', 's', 0.5, 15, 0.1, 14],
+    ['engTrailOpacity', 'Opacity', '', 0, 1, 0.01, 0.6],
+    ['engTrailDrift', 'Exhaust drift (u/s, pushes the tail backwards)', 'u/s', 0, 20, 0.1, 0.2],
+    ['engTrailColor', 'Colour at the engine', 'color', '#7fd0ff'],
+    ['engTrailTailColor', 'Colour at the tail', 'color', '#ffffff']]],
+  ['Damage effect', [
+    ['dmgDecelTime', 'Slow-down time (until the target stands still)', 's', 0.5, 30, 0.5, 6],
+    ['dmgEngineOffTime', 'Engine shutdown time', 's', 0.2, 15, 0.1, 2.5],
+    ['dmgSmokeRate', 'Smoke rate (puffs per second)', '', 0, 40, 0.5, 6],
+    ['dmgSmokeSize', 'Puff size', '', 0.1, 2, 0.05, 0.5],
+    ['dmgSmokeLife', 'Puff fade time', 's', 0.5, 12, 0.1, 5],
+    ['dmgSmokeOpacity', 'Opacity', '', 0, 1, 0.05, 0.35],
+    ['dmgSmokeForce', 'Emission force (velocity)', 'u/s', 0, 10, 0.1, 0.8],
+    ['dmgSmokeSpread', 'Spread', '', 0, 2, 0.05, 0.25],
+    ['dmgSmokeGravity', 'Gravity (negative lifts the smoke)', 'u/s²', -3, 3, 0.05, -0.35],
+    ['dmgSmokeDrag', 'Air drag (lower = travels further)', '', 0, 3, 0.05, 0.8],
+    ['dmgSmokeGrowth', 'Puff growth', '×', 0.5, 6, 0.1, 2.5],
+    ['dmgSmokeColor', 'Colour', 'color', '#5c6168'],
+    ['dmgGlowSize', 'Inner glow spot size (× projectile radius)', '×', 0.2, 6, 0.05, 2.2],
+    ['dmgGlowBright', 'Inner glow brightness', '', 0, 2, 0.05, 1],
+    ['dmgGlowFlicker', 'Inner glow flicker', '', 0, 1, 0.05, 0.25],
+    ['dmgGlowColor', 'Inner glow colour', 'color', '#ff8a2a'],
+    ['dmgRayKeep', 'Rays kept (latest hits that stay lit)', '', 1, 20, 1, 6],
+    ['dmgRayOrigin', 'Ray origin glare brightness (the spot at the hole)', '', 0, 2, 0.05, 0.5],
+    ['dmgRayInLength', 'Entry ray (towards the shooter): length', 'u', 0, 12, 0.1, 2.5],
+    ['dmgRayInWidth', 'Entry ray: width at the hole', 'u', 0.05, 3, 0.05, 0.35],
+    ['dmgRayInSpread', 'Entry ray: widening (tip width ×)', '×', 0.5, 8, 0.1, 2.5],
+    ['dmgRayInBright', 'Entry ray: brightness', '', 0, 3, 0.05, 0.6],
+    ['dmgRayOutLength', 'Exit ray (along the trajectory): length', 'u', 0, 12, 0.1, 6],
+    ['dmgRayOutWidth', 'Exit ray: width at the hole', 'u', 0.05, 3, 0.05, 0.45],
+    ['dmgRayOutSpread', 'Exit ray: widening (tip width ×)', '×', 0.5, 8, 0.1, 3.6],
+    ['dmgRayOutBright', 'Exit ray: brightness', '', 0, 3, 0.05, 1.1]]],
+  ['Core', [
+    ['coreSize', 'Radius', '', 0.02, 0.6, 0.01, 0.06],
+    ['coreLength', 'Length', '', 0.1, 3, 0.05, 0.9],
+    ['coreColor', 'Colour', 'color', '#fff3d6'],
+    ['stopTrail', 'Stop trail after hit', 'check', false]]],
+  ['Outer halo', [
+    ['haloSize', 'Size', '', 0.1, 3, 0.05, 1.65],
+    ['haloOffset', 'Offset toward the tip (× core length)', '', -0.5, 0.5, 0.05, 0.2],
+    ['haloOpacity', 'Opacity', '', 0, 1, 0.05, 0.9],
+    ['haloColor', 'Colour', 'color', '#ff8093']]],
+  ['Trail', [
+    ['trailSize', 'Particle size', '', 0.05, 0.8, 0.01, 0.14],
+    ['trailDensity', 'Density (particles per unit)', '', 2, 40, 1, 15],
+    ['trailFade', 'Particle fade time', 's', 0.2, 10, 0.1, 5.4],
+    ['trailOpacity', 'Opacity', '', 0, 1, 0.01, 0.37],
+    ['trailColor', 'Colour', 'color', '#ffffff']]],
+  ['Contact effect', [
+    ['contactCount', 'Smoke puffs', '', 0, 80, 1, 26],
+    ['contactSize', 'Puff size', '', 0.2, 2, 0.05, 0.8],
+    ['contactForce', 'Smoke emission force (velocity)', 'u/s', 0, 30, 0.5, 1.5],
+    ['contactSpread', 'Smoke spread', '', 0, 3, 0.05, 0.9],
+    ['contactGravity', 'Smoke gravity (negative lifts it)', 'u/s²', -3, 3, 0.05, -0.35],
+    ['contactDrag', 'Smoke air drag (lower = travels further)', '', 0, 3, 0.05, 1.2],
+    ['contactLife', 'Smoke fade time', 's', 0.2, 8, 0.1, 1.35],
+    ['contactGrowth', 'Smoke puff growth', '×', 0.5, 6, 0.1, 1.8],
+    ['contactFlash', 'Light flash', '', 0, 3, 0.1, 1.2],
+    ['flashColor', 'Flash colour (contact and exit)', 'color', '#fff3d6']]],
+  ['Penetration burst, group 1', burstRows('burst',
+    { count: 70, spread: 12, speed: 22, life: 2.3, lifeMax: 15, size: 0.16, bright: 0.9, color: '#ffa63d' })],
+  ['Penetration burst, group 2', burstRows('burst2',
+    { count: 30, spread: 28, speed: 70, life: 1, size: 0.16, bright: 1.2, color: '#fbe7cb' })],
+  ['Exit smoke emitter', [
+    ['smokeRate', 'Emission rate (puffs per second)', '', 0, 60, 1, 18],
+    ['smokeDuration', 'Emitter duration', 's', 0.5, 15, 0.5, 4],
+    ['smokeSize', 'Puff size', '', 0.1, 2, 0.05, 0.6],
+    ['smokeLife', 'Puff fade time', 's', 0.5, 6, 0.1, 2.5],
+    ['smokeOpacity', 'Opacity', '', 0, 1, 0.05, 0.35],
+    ['smokeForce', 'Emission force (velocity)', 'u/s', 0, 40, 0.5, 1],
+    ['smokeSpread', 'Spread', '', 0, 3, 0.05, 0.35],
+    ['smokeGravity', 'Gravity (negative lifts the smoke)', 'u/s²', -3, 3, 0.05, -0.3],
+    ['smokeDrag', 'Air drag (lower = travels further)', '', 0, 3, 0.05, 0.9],
+    ['smokeGrowth', 'Puff growth', '×', 0.5, 6, 0.1, 1.9],
+    ['smokeColor', 'Colour', 'color', '#9aa0a8']]],
+  ['Disassemble', [
+    ['disSeparation', 'Separation speed (blocks drift apart)', 'u/s', 0, 5, 0.05, 0.6],
+    ['disTumble', 'Tumble (max spin of a block)', 'rad/s', 0, 2, 0.05, 0.05],
+    ['disDriftTime', 'Drift time before gravity captures the debris', 's', 0.5, 30, 0.5, 7],
+    ['disCaptureBlend', 'Capture time (drift turns into an orbit)', 's', 0.2, 10, 0.1, 2.5],
+    ['disOrbitPeriod', 'Orbit period at 4 u from the biggest piece', 's', 2, 60, 0.5, 20]]],
+  ['Damage', [
+    ['impactSize', 'Impact zone size (× projectile)', '×', 0.2, 4, 0.05, 1.2]]],
+  ['Surface heating', [
+    ['heatSize', 'Size (× projectile radius)', '×', 0.2, 4, 0.05, 1.6],
+    ['heatBrightness', 'Brightness', '', 0, 3, 0.05, 1.4],
+    ['heatColor', 'Colour', 'color', '#ff2a00'],
+    ['heatTime', 'Fading time', 's', 0.5, 20, 0.5, 16],
+    ['heatFlashSize', 'Exit flash size (× heat spot)', '×', 1, 20, 0.5, 4],
+    ['heatFlashBright', 'Exit flash brightness', '', 0, 2, 0.05, 2],
+    ['heatFlashTime', 'Exit flash time', 's', 0.05, 1.5, 0.05, 1.5]]],
+  ['Shield', [
+    ['shieldOpacity', 'Opacity', '', 0, 2, 0.01, 0.4],
+    ['shieldColor', 'Colour', 'color', '#4fc3ff'],
+    ['shieldPulse', 'Pulse depth', '', 0, 1, 0.05, 0.3],
+    ['shieldPulseSpeed', 'Pulse speed', 'rad/s', 0.2, 8, 0.1, 0.2],
+    ['shieldDistort', 'Hit distortion', '', 0, 1, 0.01, 0.25],
+    ['shieldRipple', 'Distortion time', 's', 0.2, 3, 0.1, 2.5],
+    ['shieldStrongEvery', 'Strong pulse every', 's', 1, 60, 1, 11],
+    ['shieldStrongDur', 'Strong pulse duration', 's', 0.3, 5, 0.1, 5],
+    ['shieldVib', 'Strong pulse vibration', '', 0, 0.2, 0.005, 0.035],
+    ['shieldRegen', 'Regeneration after no hits', 's', 0.5, 30, 0.5, 5]]],
+  ['Bloom', [
+    ['bloomOn', 'Enabled', 'check', false],   // off by default (costly)
+    ['bloomStrength', 'Strength', '', 0, 3, 0.05, 0.9],
+    ['bloomRadius', 'Radius', '', 0, 1, 0.05, 0.6],
+    ['bloomThreshold', 'Threshold (only brighter parts glow)', '', 0, 1, 0.01, 0.7]]],
+  ['Fog', [
+    ['fogCount', 'Puffs', '', 20, 300, 10, 160],
+    ['fogSize', 'Puff size', '', 1, 12, 0.5, 4],
+    ['fogOpacity', 'Opacity', '', 0.01, 0.4, 0.01, 0.2],
+    ['fogColor', 'Colour', 'color', '#b8c4d2'],
+    ['fogLength', 'Length along the path', '', 2, 45, 1, 43],
+    ['fogWidth', 'Width', '', 2, 30, 1, 11],
+    ['fogDrift', 'Drift speed', '', 0, 3, 0.05, 0.7]]]
+];
+
+const cfg = { timeScale: 1 }, inputs = {}, secEls = {}, rowEls = {};
+let viewR = null;                    // orbit radius the camera was last framed for
+const panel = $('panel');
+for (const [title, rows] of SPEC) {
+  const d = document.createElement('details'); d.open = true;
+  d.innerHTML = '<summary>' + title + '</summary>';
+  for (const r of rows) {
+    if (r[2] === 'select') {         // a choice of fixed options: exactly one is active at a time (radio buttons)
+      const [key, label, , opts, def] = r;
+      cfg[key] = def;
+      const box = document.createElement('div'); box.className = 'choice'; box.setAttribute('role', 'radiogroup');
+      const cap = document.createElement('span'); cap.textContent = label; box.append(cap);
+      const radios = {};
+      for (const [val, text] of opts) {
+        const lab = document.createElement('label'); lab.className = 'opt';
+        const rd = document.createElement('input'); rd.type = 'radio'; rd.name = key; rd.value = val; rd.checked = val === def;
+        rd.addEventListener('change', () => { if (rd.checked) { cfg[key] = val; apply(); } rd.blur(); });
+        lab.append(rd, document.createTextNode(text)); box.append(lab); radios[val] = rd;
+      }
+      d.append(box);
+      inputs[key] = { isS: true, def, set: v => { radios[v].checked = true; } };
+      continue;
+    }
+    const [key, label, unit] = r, isC = unit === 'color', isB = unit === 'check';
+    const [min, max, step, def] = (isC || isB) ? [0, 0, 0, r[3]] : r.slice(3);
+    cfg[key] = def;
+    const row = document.createElement('label'); row.className = 'row';
+    const name = document.createElement('span'); name.textContent = label;
+    const inp = document.createElement('input');
+    inp.type = isC ? 'color' : isB ? 'checkbox' : 'range';
+    if (!isC && !isB) { inp.min = min; inp.max = max; inp.step = step; }
+    if (isB) inp.checked = def; else inp.value = def;
+    const out = document.createElement('output');
+    const show = () => { out.textContent = (isC || isB) ? '' : (+inp.value) + (unit ? ' ' + unit : ''); };
+    inp.addEventListener('input', () => { cfg[key] = isB ? inp.checked : isC ? inp.value : +inp.value; show(); apply(); });
+    inputs[key] = { inp, show, def, isC, isB, group: title };
+    show();
+    row.append(name);
+    if (!isC && !isB) row.append(out);
+    row.append(inp);
+    d.append(row); rowEls[key] = row;
+  }
+  // Only the Target and Engine sections are shown in the panel; the other settings keep their defaults in cfg
+  if (['Target', 'Engine', 'Engine trail', 'Damage effect', 'Disassemble'].includes(title)) panel.insertBefore(d, $('reset'));
+  secEls[title] = d;
+}
+$('revive').onclick = () => { clearDamage(); repairTarget(); shieldTarget = 1; };   // also restores the shield and repairs the target
+$('reset').onclick = () => {
+  for (const k in inputs) { const i = inputs[k]; if (i.isS) { cfg[k] = i.def; i.set(i.def); continue; } if (i.isB) i.inp.checked = i.def; else i.inp.value = i.def; cfg[k] = (i.isC || i.isB) ? i.def : +i.def; i.show(); }
+  apply();
+  if ($('bloomChk')) $('bloomChk').checked = cfg.bloomOn;
+};
+
+// ---------- Scene ----------
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x0d1016);
+scene.fog = new THREE.Fog(0x0d1016, 110, 260);
+const camera = new THREE.PerspectiveCamera(45, 1, 0.1, 400);
+const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });   // hint: use the discrete GPU when there is one
+renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));   // lighter on phones: lots of additive overdraw
+document.body.appendChild(renderer.domElement);
+
+// Bloom: render the scene into a buffer, blur its brightest parts and add them back, so bright things (the beam) glow
+let composer = null, bloomPass = null;
+try {
+  if (THREE.EffectComposer && THREE.RenderPass && THREE.UnrealBloomPass) {
+    composer = new THREE.EffectComposer(renderer);          // plain (non-multisampled) target: much cheaper on integrated GPUs
+    composer.setPixelRatio(renderer.getPixelRatio());
+    composer.addPass(new THREE.RenderPass(scene, camera));
+    bloomPass = new THREE.UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.9, 0.6, 0.7);
+    composer.addPass(bloomPass);
+  }
+} catch (err) { composer = null; bloomPass = null; console.warn('Bloom unavailable:', err); }
+
+scene.add(new THREE.AmbientLight(0x8a9bb8, 0.65));
+const sun = new THREE.DirectionalLight(0xffffff, 0.9); sun.position.set(6, 10, 8); scene.add(sun);
+const projLight = new THREE.PointLight(0xffa63d, 0, 12, 2); scene.add(projLight);   // follows the projectile
+const fxLight = new THREE.PointLight(0xffa63d, 0, 10, 2); scene.add(fxLight);        // contact / exit flash
+
+const grid = new THREE.GridHelper(160, 160, 0x2b3544, 0x1a212b); grid.position.y = -H; scene.add(grid);
+
+// The target: a space ship built from cuboid blocks. Ship frame: origin = centre of the main section, +Z = forward (flight direction).
+const PPU = 128;                     // damage-texture pixels per world unit
+const target = new THREE.Group();
+scene.add(target);
+const blocks = [], allFaces = [], blockMeshes = [], engineGlows = [];
+let shipR = 3.05, shipKey = null, glowT = 0;
+let dmgGlow = [], dmgHoles = [], dmgPulse = 0;                  // { f, s }: the steady inner-glow spot on a face's heat layer (at the last impact point)
+let disassembled = false, disT = 0, bigB = null;              // 'disassemble' impact: the blocks are free-floating debris, bigB = the biggest piece
+let damaged = false, damageT = 0, speedFactor = 1, engineLevel = 1, dmgSmoker = null;   // hit state of the target
+const MAIN_H = new V3(0.9, 0.65, 2.0), ENGINE_H = new V3(0.45, 0.38, 0.25);   // half sizes
+const BLOCK_COLOR = { main: '#70829c', hull: '#56677f', engine: '#3e4756' };
+const _qa = new THREE.Quaternion(), _qb = new THREE.Quaternion(), _pt = new V3(), _lo = new V3(), _ld = new V3();
+
+function clearDamage() {
+  for (const f of allFaces) {
+    f.ctx.fillStyle = f.base; f.ctx.fillRect(0, 0, f.cw, f.ch); f.tex.needsUpdate = true;
+    f.heat.length = 0; f.heatDirty = true;
+  }
+}
+
+// Deterministic ship layout: the ship with N blocks is the ship with N-1 blocks plus one more part.
+function mulberry32(a) { return () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+const overlaps = (a, b) => Math.abs(a.c.x - b.c.x) < a.h.x + b.h.x - 0.01 && Math.abs(a.c.y - b.c.y) < a.h.y + b.h.y - 0.01 && Math.abs(a.c.z - b.c.z) < a.h.z + b.h.z - 0.01;
+const exhaustOf = b => ({ c: new V3(b.c.x, b.c.y, b.c.z - b.h.z - 0.8), h: new V3(b.h.x, b.h.y, 0.8) });   // free space kept behind an engine
+function generateShip(n) {
+  const rnd = mulberry32(20240607), R = (a, b) => a + (b - a) * rnd(), pick = arr => arr[Math.floor(rnd() * arr.length)];
+  const list = [
+    { c: new V3(0, 0, 0), h: MAIN_H.clone(), kind: 'main' },                                      // the largest block, long axis = flight direction
+    { c: new V3(0, 0, -MAIN_H.z - ENGINE_H.z), h: ENGINE_H.clone(), kind: 'engine' }];            // the engine, at the back
+  const fits = cand => {
+    const zones = list.filter(b => b.kind === 'engine').map(exhaustOf);
+    if (cand.kind === 'engine') { if (list.some(b => overlaps(exhaustOf(cand), b))) return false; zones.push(exhaustOf(cand)); }
+    return !list.some(b => overlaps(cand, b)) && !zones.some(z => overlaps(cand, z));
+  };
+  for (let k = 2; k < n; k++) {
+    const wantEngine = (k - 1) % 5 === 0;                        // every fifth extra part is another engine on the rear of a block
+    for (let tries = 0; tries < 300; tries++) {
+      const s = 1 - tries / 400;
+      let cand;
+      if (wantEngine && tries < 120) {
+        const par = pick(list.filter(b => b.kind !== 'engine'));
+        const h = ENGINE_H.clone().multiplyScalar(R(0.6, 0.9) * s);
+        cand = { kind: 'engine', h, c: new V3(par.c.x + R(-1, 1) * Math.max(0, par.h.x - h.x), par.c.y + R(-1, 1) * Math.max(0, par.h.y - h.y), par.c.z - par.h.z - h.z) };
+      } else {
+        const par = pick(list), ax = pick(['x', 'y', 'z']), sg = rnd() < 0.5 ? -1 : 1;
+        if (par.kind === 'engine' && ax === 'z' && sg < 0) continue;   // never block an engine's exhaust
+        const h = new V3(R(0.15, 0.7) * s + 0.05, R(0.12, 0.5) * s + 0.05, R(0.25, 1.3) * s + 0.05);   // always smaller than the main section
+        const c = par.c.clone(); c[ax] += sg * (par.h[ax] + h[ax]);
+        for (const o of ['x', 'y', 'z']) if (o !== ax) c[o] += R(-1, 1) * par.h[o] * 0.9;
+        cand = { kind: 'hull', h, c };
+      }
+      if (fits(cand)) { list.push(cand); break; }
+    }
+  }
+  return list;
+}
+
+// One block: its own damage textures per face; engines get a glowing plate and halo on their rear face
+function makeBlock(d) {
+  const h = d.h, base = BLOCK_COLOR[d.kind];
+  const dims = [[2 * h.z, 2 * h.y], [2 * h.z, 2 * h.y], [2 * h.x, 2 * h.z], [2 * h.x, 2 * h.z], [2 * h.x, 2 * h.y], [2 * h.x, 2 * h.y]];   // +x -x +y -y +z -z
+  const faces = dims.map(([w, hh]) => {
+    const cw = Math.max(8, Math.round(w * PPU)), ch = Math.max(8, Math.round(hh * PPU));
+    const c = document.createElement('canvas'); c.width = cw; c.height = ch;        // colour layer (damage spots)
+    const hc = document.createElement('canvas'); hc.width = cw; hc.height = ch;     // glow layer (heating)
+    const tex = new THREE.CanvasTexture(c), htex = new THREE.CanvasTexture(hc);
+    tex.anisotropy = renderer.capabilities.getMaxAnisotropy();
+    return { ctx: c.getContext('2d'), tex, hctx: hc.getContext('2d'), htex, cw, ch, base, heat: [], heatDirty: true,
+      mat: new THREE.MeshStandardMaterial({ map: tex, emissive: 0xffffff, emissiveMap: htex, emissiveIntensity: cfg.heatBrightness, roughness: 0.55, metalness: 0.3 }) };
+  });
+  const mesh = new THREE.Mesh(new THREE.BoxGeometry(2 * h.x, 2 * h.y, 2 * h.z), faces.map(f => f.mat));
+  mesh.position.copy(d.c); mesh.userData.faces = faces;
+  const edges = new THREE.LineSegments(new THREE.EdgesGeometry(mesh.geometry),
+    new THREE.LineBasicMaterial({ color: 0xa6bbd6, transparent: true, opacity: 0.45 }));
+  mesh.add(edges);
+  const extra = [];
+  if (d.kind === 'engine') {
+    const gz = -h.z - 0.012, w = Math.max(h.x, h.y) * 2;
+    const plate = new THREE.Mesh(new THREE.PlaneGeometry(h.x * 2 * 0.8, h.y * 2 * 0.8), new THREE.MeshBasicMaterial({ color: 0xcff1ff, side: THREE.DoubleSide }));
+    plate.position.z = gz; mesh.add(plate); extra.push(plate.geometry, plate.material);
+    engineGlows.push({ role: 'plate', m: plate.material, mesh: plate });
+    for (const [role, size, z, op] of [['halo', w * 3.2, gz - 0.2, 0.85], ['core', w * 1.4, gz - 0.05, 1]]) {
+      const m = new THREE.SpriteMaterial({ map: soft, color: 0xffffff, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, opacity: op });
+      const sp = new THREE.Sprite(m); sp.scale.setScalar(size); sp.position.z = z; mesh.add(sp);
+      extra.push(m); engineGlows.push({ role, m, sp, size, base: op, ph: Math.random() * 6.28 });
+    }
+  }
+  return { c: d.c, h, kind: d.kind, mesh, faces, edges, extra };
+}
+function disposeShip() {
+  for (const b of blocks) {
+    if (b.mesh.parent) b.mesh.parent.remove(b.mesh);        // debris hang on the scene, not on the ship group
+    b.mesh.geometry.dispose(); b.edges.geometry.dispose(); b.edges.material.dispose();
+    if (b.ribbon) { scene.remove(b.ribbon.mesh); b.ribbon.geo.dispose(); b.ribbon.mat.dispose(); }
+    for (const f of b.faces) { f.mat.dispose(); f.tex.dispose(); f.htex.dispose(); }
+    for (const o of b.extra) o.dispose();
+  }
+  blocks.length = allFaces.length = blockMeshes.length = engineGlows.length = 0;
+}
+function syncShip() {                // rebuild the ship only when the block count changed
+  const n = Math.round(cfg.shipBlocks);
+  if (shipKey === n) return;
+  shipKey = n;
+  disposeShip();
+  let maxR = 0, minY = Infinity;
+  for (const d of generateShip(n)) {
+    const b = makeBlock(d);
+    if (d.kind === 'engine') b.ribbon = makeRibbon();
+    target.add(b.mesh); blocks.push(b); blockMeshes.push(b.mesh); allFaces.push(...b.faces);
+    for (const sx of [-1, 1]) for (const sy of [-1, 1]) for (const sz of [-1, 1])
+      maxR = Math.max(maxR, Math.hypot(d.c.x + sx * d.h.x, d.c.y + sy * d.h.y, d.c.z + sz * d.h.z));
+    minY = Math.min(minY, d.c.y - d.h.y);
+  }
+  shipR = maxR; SHIELD_R = maxR + 0.7;
+  shield.scale.setScalar(SHIELD_R);
+  grid.position.y = minY;
+  clearDamage(); repairTarget(); target.updateMatrixWorld(true);
+}
+
+let orbitAngle = 0;                  // radians; advances by (speed / radius) per second
+const orbitPos = (angle, out) => out.set(cfg.orbitR * Math.cos(angle), 0, cfg.orbitR * Math.sin(angle));
+const orbitOmega = () => cfg.orbitR > 1e-6 ? cfg.targetSpeed * speedFactor / cfg.orbitR : 0;
+// The ship's nose (+Z in its own frame) always points along the direction of travel: (-sin a, 0, cos a)
+function placeTarget() {
+  if (disassembled && bigB) { target.position.copy(bigB.mesh.position); target.quaternion.identity(); }   // the ship group (camera follow point, shield) stays with the biggest piece
+  else { orbitPos(orbitAngle, target.position); target.rotation.y = -orbitAngle; }
+  target.updateMatrixWorld(true);
+}
+
+// Lead the target: find the flight time T at which the projectile (fixed speed, straight line from the launcher)
+// and the cube centre (on its orbit) are at the same point. |C(T) - LAUNCH| - SPEED*T falls steadily because the cube
+// is slower than the projectile, so a bisection finds the single root.
+function solveIntercept() {
+  const w = orbitOmega(), p = new V3();
+  const gap = T => orbitPos(orbitAngle + w * T, p).distanceTo(LAUNCH) - SPEED * T;
+  let lo = 0, hi = (LAUNCH_DIST + cfg.orbitR) / SPEED + 1e-3;
+  for (let i = 0; i < 60; i++) { const mid = (lo + hi) / 2; if (gap(mid) > 0) lo = mid; else hi = mid; }
+  return { T: hi, point: orbitPos(orbitAngle + w * hi, new V3()) };
+}
+let etaText = '';
+function updateEta() {
+  const t = 'Flight time to target centre: ' + (disassembled && bigB ? solveAim(new V3()).T : solveIntercept().T).toFixed(2) + ' s';
+  if (t !== etaText) { etaText = t; $('eta').textContent = t; }
+}
+
+// Paint a black spot where a ray from `origin` along `dir` first meets the ship's surface
+const damageRay = new THREE.Raycaster();
+let lastHeatSpot = null, lastHeatFace = null, lastHit = null;             // heat spot made by the latest damageAt call (a beam holds it white-hot)
+const projR = () => cfg.coreSize;   // 'projectile radius' for impact sizes
+function damageAt(origin, dir) {
+  damageRay.set(origin, dir);
+  const hit = damageRay.intersectObjects(blockMeshes)[0];
+  lastHeatSpot = null; lastHeatFace = null; lastHit = null;
+  if (!hit || !hit.uv) return;
+  const f = hit.object.userData.faces[hit.face.materialIndex];
+  const x = hit.uv.x * f.cw, y = (1 - hit.uv.y) * f.ch;
+  const radius = cfg.impactSize * projR() * PPU;   // spot diameter = impactSize × projectile diameter
+  f.ctx.fillStyle = '#000';
+  f.ctx.beginPath(); f.ctx.arc(x, y, radius, 0, Math.PI * 2); f.ctx.fill();
+  f.tex.needsUpdate = true;
+  // heating glow at the same spot: size = heatSize × projectile radius
+  lastHeatSpot = { x, y, r: cfg.heatSize * projR() * PPU, age: 0, hold: false };
+  f.heat.push(lastHeatSpot); lastHeatFace = f;
+  lastHit = { f, x, y, pt: hit.point.clone(), n: hit.face.normal.clone().transformDirection(hit.object.matrixWorld), obj: hit.object };   // the actual hole: surface point + true outward normal
+}
+
+// Heat colour over its life: almost white, then cools to the chosen colour, then to black
+const HOT = new THREE.Color(0xfff2dc), BLACK = new THREE.Color(0x000000), heatTmp = new THREE.Color(), heatTmp2 = new THREE.Color();
+const HEAT_SPLIT = 0.3;              // share of the fade time spent going from white to the chosen colour
+function heatColor(k) {
+  if (k < HEAT_SPLIT) return heatTmp.copy(HOT).lerp(heatTmp2.set(cfg.heatColor), k / HEAT_SPLIT);
+  return heatTmp.set(cfg.heatColor).lerp(BLACK, (k - HEAT_SPLIT) / (1 - HEAT_SPLIT));
+}
+const tmpGlow = new THREE.Color();
+function updateHeat(dt) {
+  for (const f of allFaces) {
+    if (!f.heat.length && !f.heatDirty) continue;
+    const g = f.hctx;
+    g.globalCompositeOperation = 'source-over'; g.fillStyle = '#000'; g.fillRect(0, 0, f.cw, f.ch);
+    g.globalCompositeOperation = 'lighter';                          // overlapping hot spots add up
+    for (let i = f.heat.length - 1; i >= 0; i--) {
+      const s = f.heat[i];
+      if (s.inner) {                                               // steady inner glow: never fades, flickers softly
+        const fl = 1 - cfg.dmgGlowFlicker * (0.5 + 0.5 * Math.sin(glowT * 13 + s.ph) * Math.sin(glowT * 5.1 + s.ph * 2));
+        const m = cfg.dmgGlowBright * fl, ic = tmpGlow.set(cfg.dmgGlowColor), r = s.r * (0.92 + 0.08 * fl);
+        const irgb = Math.min(255, Math.round(ic.r * 255 * m)) + ',' + Math.min(255, Math.round(ic.g * 255 * m)) + ',' + Math.min(255, Math.round(ic.b * 255 * m));
+        const ig = g.createRadialGradient(s.x, s.y, 0, s.x, s.y, r);
+        ig.addColorStop(0, 'rgba(' + irgb + ',1)'); ig.addColorStop(0.45, 'rgba(' + irgb + ',.55)'); ig.addColorStop(1, 'rgba(' + irgb + ',0)');
+        g.fillStyle = ig; g.beginPath(); g.arc(s.x, s.y, r, 0, Math.PI * 2); g.fill();
+        continue;
+      }
+      if (!s.hold) s.age += dt;                                    // a spot held by a beam stays white-hot
+      const k = s.age / cfg.heatTime;
+      if (k >= 1) { f.heat.splice(i, 1); continue; }
+      const c = heatColor(k), rgb = Math.round(c.r * 255) + ',' + Math.round(c.g * 255) + ',' + Math.round(c.b * 255);
+      const gr = g.createRadialGradient(s.x, s.y, 0, s.x, s.y, s.r);
+      gr.addColorStop(0, 'rgba(' + rgb + ',1)'); gr.addColorStop(0.7, 'rgba(' + rgb + ',.9)'); gr.addColorStop(1, 'rgba(' + rgb + ',0)');
+      g.fillStyle = gr; g.beginPath(); g.arc(s.x, s.y, s.r, 0, Math.PI * 2); g.fill();
+    }
+    f.htex.needsUpdate = true; f.heatDirty = false;
+  }
+}
+// Shield: glowing sphere that fully encloses the ship (farthest corner + a gap of 0.7); a unit sphere scaled to SHIELD_R
+let SHIELD_R = 3.75;
+const RIPPLE_GLSL = `
+uniform vec4 uHits[8];               // xyz = hit direction on the sphere, w = age (negative = unused)
+uniform float uRipT;
+float ripple(vec3 dir) {
+  float s = 0.0;
+  for (int i = 0; i < 8; i++) {
+    float age = uHits[i].w;
+    if (age < 0.0) continue;
+    float k = age / uRipT;
+    float ang = acos(clamp(dot(dir, uHits[i].xyz), -1.0, 1.0));
+    float x = ang - k * 1.5708;                              // front reaches the equator exactly when the effect ends
+    float fade = (1.0 - k) * (1.0 - k);
+    float hemi = 1.0 - smoothstep(1.1, 1.5708, ang);         // wave is cut to zero at the equator
+    s += sin(x * 14.0) * exp(-x * x * 18.0) * fade * hemi * 0.6;   // expanding ring wave
+    s -= exp(-ang * ang * 40.0) * fade * 1.2;                // dent at the impact point
+  }
+  return s;
+}`;
+const shieldMat = new THREE.ShaderMaterial({
+  transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending,
+  uniforms: {
+    uHits: { value: Array.from({ length: 8 }, () => new THREE.Vector4(0, 0, 0, -1)) },
+    uRipT: { value: 1.2 }, uAmp: { value: 0.25 }, uTime: { value: 0 },
+    uColor: { value: new THREE.Color('#4fc3ff') }, uOpacity: { value: 0.22 }, uLevel: { value: 1 },
+    uPulse: { value: 0.3 }, uPulseSpeed: { value: 0.2 },
+    uStrongEvery: { value: 11 }, uStrongDur: { value: 1.5 }, uVib: { value: 0.04 }
+  },
+  vertexShader: RIPPLE_GLSL + `
+uniform float uAmp, uTime, uStrongEvery, uStrongDur, uVib;
+varying vec3 vNormal; varying vec3 vViewPos; varying float vR, vEnv, vVib;
+void main() {
+  vec3 dir = normalize(position);
+  vR = ripple(dir);
+  // strong pulse: window at the end of every uStrongEvery seconds, envelope 0 -> 1 -> 0
+  float dur = min(uStrongDur, uStrongEvery);
+  float ph = mod(uTime, uStrongEvery) - (uStrongEvery - dur);
+  vEnv = ph > 0.0 ? sin(3.14159 * ph / dur) : 0.0;
+  vVib = (sin(dir.x * 5.0 + uTime * 6.0) + sin(dir.y * 6.0 - uTime * 5.0) + sin(dir.z * 5.5 + uTime * 7.0)) / 3.0;   // slow, broad waves
+  vec4 mv = modelViewMatrix * vec4(position + dir * (vR * uAmp + vVib * uVib * vEnv), 1.0);
+  vViewPos = mv.xyz;
+  vNormal = normalize(normalMatrix * normal);
+  gl_Position = projectionMatrix * mv;
+}`,
+  fragmentShader: `
+uniform vec3 uColor; uniform float uOpacity, uLevel, uTime, uPulse, uPulseSpeed;
+varying vec3 vNormal; varying vec3 vViewPos; varying float vR, vEnv, vVib;
+void main() {
+  float fres = pow(1.0 - abs(dot(normalize(vNormal), normalize(-vViewPos))), 2.5);
+  float pulse = 1.0 + uPulse * sin(uTime * uPulseSpeed);
+  pulse = mix(pulse, 3.0 * (1.0 + uPulse), vEnv);          // strong pulse peaks at 3x the max normal opacity
+  float hit = abs(vR);
+  float a = uOpacity * uLevel * pulse * (0.45 + 1.4 * fres) * (1.0 + 0.35 * vVib * vEnv) + hit * 0.5;
+  gl_FragColor = vec4(uColor + vec3(hit) * 0.6, clamp(a, 0.0, 1.0));
+}`
+});
+const shield = new THREE.Mesh(new THREE.SphereGeometry(1, 64, 48), shieldMat);
+target.add(shield);
+let shieldTarget = 1, shieldLevel = 1, shieldIdle = 0;   // opacity multiplier: halves on each hit, eased smoothly
+const shieldHits = [];               // active impact ripples: { dir, age }
+
+// Launcher marker + aim guide
+for (const r of [0.38, 0.24]) {
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(r, 0.035, 8, 32), new THREE.MeshBasicMaterial({ color: 0xffa63d }));
+  ring.position.copy(LAUNCH); ring.position.z += r === 0.24 ? 0.25 : 0; scene.add(ring);
+}
+// Orbit path guide, drawn at the cube's height
+const orbitRing = new THREE.LineLoop(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.18 }));
+orbitRing.frustumCulled = false;
+scene.add(orbitRing);
+let ringR = null;
+function syncOrbitRing() {
+  if (ringR === cfg.orbitR) return;
+  ringR = cfg.orbitR;
+  const pts = [];
+  for (let i = 0; i < 128; i++) { const a = i / 128 * Math.PI * 2; pts.push(new V3(cfg.orbitR * Math.cos(a), 0, cfg.orbitR * Math.sin(a))); }
+  orbitRing.geometry.setFromPoints(pts);
+}
+
+// ---------- Shared projectile resources ----------
+function softTexture() {
+  const c = document.createElement('canvas'); c.width = c.height = 64;
+  const g = c.getContext('2d'), grad = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+  grad.addColorStop(0, 'rgba(255,255,255,1)'); grad.addColorStop(0.4, 'rgba(255,255,255,.45)'); grad.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = grad; g.fillRect(0, 0, 64, 64);
+  return new THREE.CanvasTexture(c);
+}
+const soft = softTexture();
+const coreGeo = new THREE.CylinderGeometry(1, 1, 1, 24, 1);   // scaled to radius × length, axis along travel
+const coreMat = new THREE.MeshBasicMaterial();
+const haloMat = new THREE.SpriteMaterial({ map: soft, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false });
+const UP = new V3(0, 1, 0);
+
+// ---------- Fog: a drifting bank of soft puffs centred midway between the launcher and the cube ----------
+const fog = { group: new THREE.Group(), puffs: [], key: '', t: 0 };
+scene.add(fog.group);
+const fogTmp = new THREE.Color(), fogGlow = new THREE.Color();
+function syncFog() {                 // rebuild the puffs only when the checkbox or a shape setting changed
+  const key = [cfg.fogOn, cfg.fogCount, cfg.fogSize, cfg.fogLength, cfg.fogWidth].join();
+  if (key === fog.key) return;
+  fog.key = key;
+  for (const q of fog.puffs) { fog.group.remove(q.s); q.m.dispose(); }
+  fog.puffs.length = 0;
+  if (!cfg.fogOn) return;
+  const cz = (H + LAUNCH.z) / 2;     // midpoint of the flight path from the cube surface to the launcher
+  for (let i = 0; i < cfg.fogCount; i++) {
+    const m = new THREE.SpriteMaterial({ map: soft, transparent: true, depthWrite: false });
+    const s = new THREE.Sprite(m);
+    s.scale.setScalar(cfg.fogSize * (0.6 + Math.random() * 0.8));
+    const base = new V3((Math.random() - 0.5) * cfg.fogWidth, (Math.random() - 0.5) * cfg.fogWidth * 0.6,
+      cz + (Math.random() - 0.5) * cfg.fogLength);
+    s.position.copy(base); fog.group.add(s);
+    fog.puffs.push({ s, m, base, ph: Math.random() * 6.28, ph2: Math.random() * 6.28 });
+  }
+}
+function updateFog(dt) {
+  if (!fog.puffs.length) return;
+  fog.t += dt * cfg.fogDrift;
+  const a = fog.t;
+  fogGlow.set(cfg.haloColor);
+  for (const q of fog.puffs) {
+    q.s.position.set(q.base.x + Math.sin(a + q.ph) * 1.2, q.base.y + Math.sin(a * 0.7 + q.ph2) * 0.6, q.base.z + Math.cos(a * 0.5 + q.ph) * 1.5);
+    let glow = 0;                    // puffs near a projectile are lit by it
+    for (const p of projectiles) glow += 1 / (1 + q.s.position.distanceToSquared(p.pos) * 0.15);
+    glow = Math.min(glow, 1.5);
+    q.m.color.copy(fogTmp.set(cfg.fogColor).lerp(fogGlow, Math.min(1, glow * 0.7)));
+    q.m.opacity = cfg.fogOpacity * (1 + glow * 2);
+  }
+}
+
+// ---------- Geometry helpers ----------
+const _rel = new V3();
+const fromTarget = () => _rel.copy(LAUNCH).sub(target.position);   // launcher position in the cube's frame (cube centre = origin)
+
+function rayShip(o, d) {             // o, d in the ship frame: first solid stretch of the ray through the blocks
+  const hits = [];
+  for (const b of blocks) {
+    let tmin = -Infinity, tmax = Infinity, axis = 'z', outAxis = 'z', ok = true;
+    for (const k of ['x', 'y', 'z']) {
+      const ok_ = o[k] - b.c[k];
+      if (Math.abs(d[k]) < 1e-9) { if (Math.abs(ok_) > b.h[k]) { ok = false; break; } continue; }
+      let a = (-b.h[k] - ok_) / d[k], c = (b.h[k] - ok_) / d[k];
+      if (a > c) [a, c] = [c, a];
+      if (a > tmin) { tmin = a; axis = k; }
+      if (c < tmax) { tmax = c; outAxis = k; }
+    }
+    if (ok && tmax >= tmin && tmax > 0) hits.push({ tIn: Math.max(tmin, 0), tOut: tmax, axis, outAxis });
+  }
+  if (!hits.length) return null;
+  hits.sort((a, b) => a.tIn - b.tIn);
+  let tOut = hits[0].tOut, outAxis = hits[0].outAxis;
+  for (let i = 1; i < hits.length; i++)             // the bullet leaves the ship after the LAST block on its line (also across small gaps between blocks), not after the first one
+    if (hits[i].tOut > tOut) { tOut = hits[i].tOut; outAxis = hits[i].outAxis; }
+  const inN = new V3(), outN = new V3();
+  inN[hits[0].axis] = -Math.sign(d[hits[0].axis]); outN[outAxis] = Math.sign(d[outAxis]);
+  if (inN.lengthSq() < 0.5) inN.copy(d).negate();
+  if (outN.lengthSq() < 0.5) outN.copy(d);
+  return { tIn: hits[0].tIn, tOut, inN, outN };
+}
+function shipRayDebris(o, d) {       // the same stretch test for free-floating blocks, each in its own frame (world-space ray in, world-space normals out)
+  const hits = [];
+  for (const b of blocks) {
+    const q = _dq.copy(b.mesh.quaternion).invert(), lo = o.clone().sub(b.mesh.position).applyQuaternion(q), ld = d.clone().applyQuaternion(q);
+    let tmin = -Infinity, tmax = Infinity, axis = 'z', outAxis = 'z', ok = true;
+    for (const k of ['x', 'y', 'z']) {
+      if (Math.abs(ld[k]) < 1e-9) { if (Math.abs(lo[k]) > b.h[k]) { ok = false; break; } continue; }
+      let a = (-b.h[k] - lo[k]) / ld[k], c = (b.h[k] - lo[k]) / ld[k];
+      if (a > c) [a, c] = [c, a];
+      if (a > tmin) { tmin = a; axis = k; }
+      if (c < tmax) { tmax = c; outAxis = k; }
+    }
+    if (ok && tmax >= tmin && tmax > 0) hits.push({ tIn: Math.max(tmin, 0), tOut: tmax, axis, outAxis, b, ld });
+  }
+  if (!hits.length) return null;
+  let fi = hits[0], lo_ = hits[0];
+  for (const h of hits) { if (h.tIn < fi.tIn) fi = h; if (h.tOut > lo_.tOut) lo_ = h; }
+  const inN = new V3(), outN = new V3();
+  inN[fi.axis] = -Math.sign(fi.ld[fi.axis]); outN[lo_.outAxis] = Math.sign(lo_.ld[lo_.outAxis]);
+  if (inN.lengthSq() < 0.5) inN.copy(d).negate(); else inN.applyQuaternion(fi.b.mesh.quaternion);
+  if (outN.lengthSq() < 0.5) outN.copy(d); else outN.applyQuaternion(lo_.b.mesh.quaternion);
+  return { tIn: fi.tIn, tOut: lo_.tOut, inN, outN };
+}
+function shipRay(originW, dirW, pos, quat) {
+  if (disassembled) return shipRayDebris(originW, dirW);   // same, for a world-space ray and a ship at `pos` with orientation `quat`; normals come back in world space
+  _qa.copy(quat).invert();
+  _lo.copy(originW).sub(pos).applyQuaternion(_qa);
+  _ld.copy(dirW).applyQuaternion(_qa);
+  const r = rayShip(_lo, _ld);
+  if (r) { r.inN.applyQuaternion(quat); r.outN.applyQuaternion(quat); }
+  return r;
+}
+function insideShip(w) {             // is this world point inside any block?
+  _qb.copy(target.quaternion).invert();
+  _pt.copy(w).sub(target.position).applyQuaternion(_qb);
+  for (const b of blocks)
+    if (Math.abs(_pt.x - b.c.x) < b.h.x && Math.abs(_pt.y - b.c.y) < b.h.y && Math.abs(_pt.z - b.c.z) < b.h.z) return true;
+  return false;
+}
+
+function raySphere(o, d, R) {        // distance to the first sphere hit (sphere at origin), or null
+  const b = o.dot(d), disc = b * b - (o.lengthSq() - R * R);
+  if (disc < 0) return null;
+  const t = -b - Math.sqrt(disc);
+  return t > 0 ? t : null;
+}
+
+function rndVec() {
+  const v = new V3(Math.random() * 2 - 1, Math.random() * 2 - 1, Math.random() * 2 - 1);
+  return v.lengthSq() > 1e-4 ? v.normalize() : v.set(0, 1, 0);
+}
+
+function applyEngine() {             // colours, brightness and sizes of the engine glow from the settings
+  for (const g of engineGlows) {
+    if (g.role === 'plate') {
+      g.m.color.set(cfg.engineCoreColor).multiplyScalar(Math.min(1, cfg.engineBright) * engineLevel);
+      g.mesh.scale.set(cfg.engineNozzle / 0.8, cfg.engineNozzle / 0.8, 1);
+    } else {
+      g.m.color.set(g.role === 'halo' ? cfg.engineColor : cfg.engineCoreColor);
+      g.sp.scale.setScalar(g.size * cfg.engineSize);
+    }
+  }
+}
+function apply() {
+  syncShip(); applyEngine();
+  coreMat.color.set(cfg.coreColor);
+  haloMat.color.set(cfg.haloColor); haloMat.opacity = cfg.haloOpacity;
+  projLight.color.set(cfg.haloColor); fxLight.color.set(cfg.flashColor);
+  for (const f of allFaces) f.mat.emissiveIntensity = cfg.heatBrightness;
+  const su = shieldMat.uniforms;
+  shield.visible = cfg.shieldOn;
+  su.uColor.value.set(cfg.shieldColor); su.uOpacity.value = cfg.shieldOpacity * 0.044;   // slider 0..2; 0.4 is the current look, 2 is twice the previous max
+  su.uPulse.value = cfg.shieldPulse; su.uPulseSpeed.value = cfg.shieldPulseSpeed;
+  su.uAmp.value = cfg.shieldDistort / SHIELD_R; su.uRipT.value = cfg.shieldRipple;
+  su.uStrongEvery.value = cfg.shieldStrongEvery; su.uStrongDur.value = cfg.shieldStrongDur; su.uVib.value = cfg.shieldVib / SHIELD_R;
+  if (bloomPass) { bloomPass.strength = cfg.bloomStrength; bloomPass.radius = cfg.bloomRadius; bloomPass.threshold = cfg.bloomThreshold; }
+  syncFog();
+  syncOrbitRing(); updateEta();
+  const vk = cfg.orbitR + '|' + shipR;
+  if (viewR !== vk) { viewR = vk; if (!userMoved) setView(); }    // re-frame the camera for a new orbit size or ship size
+}
+
+// ---------- Particles ----------
+// All particles are drawn as two batched point clouds (additive and normal blending): one draw call each, however many particles live
+const parts = [], MAXP = 12000, _pc = new THREE.Color(), _v2 = new THREE.Vector2();
+function makeCloud(additive, order) {
+  const geo = new THREE.BufferGeometry();
+  const pos = new Float32Array(MAXP * 3), col = new Float32Array(MAXP * 3), siz = new Float32Array(MAXP), alp = new Float32Array(MAXP);
+  const attrs = {
+    position: new THREE.BufferAttribute(pos, 3), aColor: new THREE.BufferAttribute(col, 3),
+    aSize: new THREE.BufferAttribute(siz, 1), aAlpha: new THREE.BufferAttribute(alp, 1) };
+  for (const k in attrs) { attrs[k].setUsage(THREE.DynamicDrawUsage); geo.setAttribute(k, attrs[k]); }
+  geo.setDrawRange(0, 0);
+  const mat = new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false, blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending,
+    uniforms: { uMap: { value: soft }, uHalfH: { value: 400 } },
+    vertexShader: `
+attribute vec3 aColor; attribute float aSize; attribute float aAlpha;
+uniform float uHalfH; varying vec3 vC; varying float vA;
+void main() {
+  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+  gl_PointSize = aSize * projectionMatrix[1][1] * uHalfH / max(gl_Position.w, 0.001);
+  vC = aColor; vA = aAlpha;
+}`,
+    fragmentShader: `
+uniform sampler2D uMap; varying vec3 vC; varying float vA;
+void main() { gl_FragColor = vec4(vC, texture2D(uMap, gl_PointCoord).a * vA); }`
+  });
+  const pts = new THREE.Points(geo, mat); pts.frustumCulled = false; pts.renderOrder = order; scene.add(pts);
+  return { pts, geo, attrs, pos, col, siz, alp, mat, n: 0 };
+}
+const addCloud = makeCloud(true, 2), normCloud = makeCloud(false, 1);
+function spawn(pos, vel, s0, s1, life, color, additive, op, drag, rise) {
+  if (parts.length >= MAXP) return;
+  _pc.set(color);
+  parts.push({ pos: pos.clone(), vel, s0, s1, life, age: 0, op, drag, rise, add: additive, r: _pc.r, g: _pc.g, b: _pc.b });
+}
+function stepParticles(dt) {
+  addCloud.n = normCloud.n = 0;
+  let w = 0;
+  for (let i = 0; i < parts.length; i++) {
+    const q = parts[i];
+    q.age += dt;
+    const k = q.age / q.life;
+    if (k >= 1) continue;
+    q.pos.addScaledVector(q.vel, dt);
+    q.vel.multiplyScalar(Math.max(0, 1 - q.drag * dt)); q.vel.y += q.rise * dt;
+    parts[w++] = q;
+    const c = q.add ? addCloud : normCloud, j = c.n++;
+    c.pos[j * 3] = q.pos.x; c.pos[j * 3 + 1] = q.pos.y; c.pos[j * 3 + 2] = q.pos.z;
+    c.col[j * 3] = q.r; c.col[j * 3 + 1] = q.g; c.col[j * 3 + 2] = q.b;
+    c.siz[j] = q.s0 + (q.s1 - q.s0) * k; c.alp[j] = q.op * (1 - k);
+  }
+  parts.length = w;
+  for (const c of [addCloud, normCloud]) {
+    c.geo.setDrawRange(0, c.n);
+    for (const k in c.attrs) c.attrs[k].needsUpdate = true;
+  }
+}
+// Engine exhaust: each engine drags a ribbon (one camera-facing triangle strip) through its recent positions.
+// It widens, dims and changes colour with age, and disappears when older than the fade time.
+const TRAIL_N = 200;                 // most points one ribbon can hold
+function makeRibbon(cap = TRAIL_N) {
+  const pos = new Float32Array(cap * 6), col = new Float32Array(cap * 6), alp = new Float32Array(cap * 2), acr = new Float32Array(cap * 2);
+  for (let i = 0; i < cap; i++) { acr[2 * i] = 0; acr[2 * i + 1] = 1; }     // 0 / 1 = left / right edge of the strip
+  const idx = new Uint16Array((cap - 1) * 6);
+  for (let i = 0; i < cap - 1; i++) idx.set([2 * i, 2 * i + 1, 2 * i + 2, 2 * i + 1, 2 * i + 3, 2 * i + 2], i * 6);
+  const geo = new THREE.BufferGeometry();
+  const attrs = { position: new THREE.BufferAttribute(pos, 3), aColor: new THREE.BufferAttribute(col, 3), aAlpha: new THREE.BufferAttribute(alp, 1) };
+  for (const k in attrs) { attrs[k].setUsage(THREE.DynamicDrawUsage); geo.setAttribute(k, attrs[k]); }
+  geo.setAttribute('aAcross', new THREE.BufferAttribute(acr, 1));
+  geo.setIndex(new THREE.BufferAttribute(idx, 1)); geo.setDrawRange(0, 0);
+  const mat = new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending,
+    vertexShader: `
+attribute vec3 aColor; attribute float aAlpha; attribute float aAcross;
+varying vec3 vC; varying float vA; varying float vX;
+void main() { vC = aColor; vA = aAlpha; vX = aAcross; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+    fragmentShader: `
+varying vec3 vC; varying float vA; varying float vX;
+void main() { float f = 1.0 - abs(vX * 2.0 - 1.0); f = f * f * (3.0 - 2.0 * f); gl_FragColor = vec4(vC, f * vA); }`   // soft edges across the width
+  });
+  const mesh = new THREE.Mesh(geo, mat); mesh.frustumCulled = false; mesh.renderOrder = 2; scene.add(mesh);
+  return { mesh, geo, mat, attrs, pos, col, alp, samples: [], last: -1e9 };
+}
+let trailT = 0;
+const _edb = new V3(), _ep = new V3(), _ed = new V3(), _T = new V3(), _S = new V3(), _V = new V3();
+const _tc0 = new THREE.Color(), _tc1 = new THREE.Color(), _tcm = new THREE.Color();
+const _P = Array.from({ length: TRAIL_N }, () => new V3());
+function updateEngineTrails(dt) {
+  trailT += dt;
+  const fade = cfg.engTrailFade, interval = Math.max(0.03, fade / (TRAIL_N - 2));
+  _tc0.set(cfg.engTrailColor); _tc1.set(cfg.engTrailTailColor);
+  _ed.set(0, 0, -1).applyQuaternion(target.quaternion);                          // exhaust goes backwards
+  for (const b of blocks) {
+    const r = b.ribbon;
+    if (!r) continue;
+    let ed = _ed;
+    if (disassembled) { _ep.set(0, 0, -b.h.z).applyMatrix4(b.mesh.matrixWorld); ed = _edb.set(0, 0, -1).applyQuaternion(b.mesh.quaternion); }   // a loose engine drags its own trail
+    else _ep.set(b.c.x, b.c.y, b.c.z - b.h.z).applyMatrix4(target.matrixWorld);       // centre of the engine's rear face
+    const S = r.samples, on = engineLevel > 0.003;                               // a dead engine records nothing: the trail just dissipates
+    if (on && trailT - r.last >= interval) { S.push({ p: _ep.clone(), d: ed.clone(), t: trailT, l: engineLevel }); r.last = trailT; }
+    while (S.length && (trailT - S[0].t > fade || S.length > TRAIL_N - 1)) S.shift();
+    const n = S.length + (on ? 1 : 0);                                           // recorded points + the live point at the engine
+    if (n < 2) { r.geo.setDrawRange(0, 0); continue; }
+    for (let i = 0; i < n; i++) {                                                // where each point is now: recorded spot + drift since then
+      const s = i < S.length ? S[i] : null;
+      _P[i].copy(s ? s.p : _ep).addScaledVector(s ? s.d : ed, cfg.engTrailDrift * (s ? trailT - s.t : 0));
+    }
+    for (let i = 0; i < n; i++) {
+      const s = i < S.length ? S[i] : null, k = Math.min(1, (s ? trailT - s.t : 0) / fade);
+      _T.copy(_P[Math.min(n - 1, i + 1)]).sub(_P[Math.max(0, i - 1)]);          // direction of the path here
+      if (_T.lengthSq() < 1e-10) _T.copy(s ? s.d : ed);
+      _S.crossVectors(_T, _V.copy(camera.position).sub(_P[i]));                  // sideways, facing the camera
+      if (_S.lengthSq() < 1e-12) _S.set(1, 0, 0);
+      _S.normalize().multiplyScalar(0.5 * cfg.engTrailWidth * (1 + (cfg.engTrailGrowth - 1) * k));
+      const a = cfg.engTrailOpacity * Math.pow(1 - k, 1.5) * (s ? s.l : engineLevel);
+      _tcm.copy(_tc0).lerp(_tc1, k);
+      for (let j = 0; j < 2; j++) {
+        const v = 2 * i + j, sg = j ? 1 : -1;
+        r.pos[v * 3] = _P[i].x + sg * _S.x; r.pos[v * 3 + 1] = _P[i].y + sg * _S.y; r.pos[v * 3 + 2] = _P[i].z + sg * _S.z;
+        r.col[v * 3] = _tcm.r; r.col[v * 3 + 1] = _tcm.g; r.col[v * 3 + 2] = _tcm.b;
+        r.alp[v] = a;
+      }
+    }
+    for (const k in r.attrs) r.attrs[k].needsUpdate = true;
+    r.geo.setDrawRange(0, (n - 1) * 6);
+  }
+}
+// Damage: the first hit stops the target (it slows to a halt), kills its engines and leaves a smoking impact zone
+function restoreShip() {             // snap the debris back onto the ship
+  if (!disassembled) return;
+  for (const b of blocks) { target.add(b.mesh); b.mesh.position.copy(b.c); b.mesh.quaternion.identity(); b.dv = null; }
+  disassembled = false; disT = 0; bigB = null;
+}
+function repairTarget() { restoreShip(); damaged = false; damageT = 0; speedFactor = 1; engineLevel = 1; dmgSmoker = null; dmgGlow = []; dmgHoles = []; dmgPulse = 0; applyEngine(); }
+function onHit(p) {
+  if (cfg.impactType === 'damage' && !damaged) { damaged = true; damageT = 0; p.causedDamage = true; }   // 'none' and the other types change nothing here
+  else if (cfg.impactType === 'disassemble' && !disassembled) startDisassemble(p);
+}
+// Disassemble: the hit breaks the ship's integrity. Every block is cut loose with the velocity it had as part of the moving, turning ship
+// (so it keeps its previous direction), plus a slow push away from the biggest piece. After a while gravity of the biggest piece takes over
+// and the debris is turned into orbits around it.
+function startDisassemble(p) {
+  for (const g of dmgGlow) { const i = g.f.heat.indexOf(g.s); if (i >= 0) g.f.heat.splice(i, 1); g.f.heatDirty = true; }
+  dmgGlow = []; dmgHoles = []; dmgSmoker = null;
+  let big = null, bv = -1;
+  for (const b of blocks) { const v = b.h.x * b.h.y * b.h.z; if (v > bv) { bv = v; big = b; } }
+  const w = orbitOmega(), c0 = target.position.clone();
+  const vC = new V3(-Math.sin(orbitAngle), 0, Math.cos(orbitAngle)).multiplyScalar(cfg.targetSpeed * speedFactor);   // the ship's velocity along its orbit
+  const om = new V3(0, -w, 0);                                    // the ship turns by -orbitAngle: its angular velocity
+  for (const b of blocks) b.mesh.updateMatrixWorld(true);
+  for (const b of blocks) {
+    scene.attach(b.mesh);                                         // free of the ship group, keeping its world pose
+    const v = vC.clone().add(new V3().crossVectors(om, b.mesh.position.clone().sub(c0)));   // velocity of this block as part of the turning ship
+    const out = b === big ? p.dir.clone() : b.mesh.position.clone().sub(big.mesh.position).normalize();
+    v.addScaledVector(out, cfg.disSeparation * (b === big ? 0.25 : 0.7 + 0.6 * Math.random()));
+    b.dv = { vel: v, vel0: v.clone(), ang: om.clone().add(rndVec().multiplyScalar(cfg.disTumble * Math.random())), axis: new V3((Math.random() - 0.5) * 0.6, 1, (Math.random() - 0.5) * 0.6).normalize(), dir: 1, orb: false };
+  }
+  disassembled = true; disT = 0; bigB = big;
+}
+const _dr = new V3(), _dh = new V3(), _dv = new V3(), _dt = new V3(), _dq = new THREE.Quaternion();
+function stepDebris(dt) {
+  if (!disassembled || !bigB) return;
+  disT += dt;
+  const el = Math.max(0, 1 - disT / cfg.dmgEngineOffTime);      // the engines die with the ship
+  if (el !== engineLevel) { engineLevel = el; applyEngine(); }
+  const m = bigB, mp = m.mesh.position, mu = Math.pow(2 * Math.PI / cfg.disOrbitPeriod, 2) * 64;   // gravity of the biggest piece: reference radius 4 u
+  const capture = disT >= cfg.disDriftTime, steer = capture && disT - cfg.disDriftTime < cfg.disCaptureBlend;
+  for (const b of blocks) {
+    const d = b.dv, mesh = b.mesh;
+    if (b !== m && capture) {
+      _dr.copy(mesh.position).sub(mp);
+      const r = Math.max(_dr.length(), 1e-3); _dh.copy(_dr).divideScalar(r);                  // _dh: outward direction from the biggest piece
+      if (!d.orb) {                                                                           // remember which way round this piece was already going
+        d.orb = true; _dv.copy(d.vel).sub(m.dv.vel);
+        d.dir = _dt.crossVectors(_dh, _dv).dot(d.axis) < 0 ? -1 : 1;
+      }
+      const k = Math.pow(r * r + 1, 1.5);
+      d.vel.addScaledVector(_dh, -mu * r / k * dt);                                            // pulled towards the biggest piece
+      const minR = 0.9 * (m.h.length() + b.h.length());
+      if (r < minR) d.vel.addScaledVector(_dh, (minR - r) * 3 * dt);                           // never sink into it
+      if (steer) {                                                                            // bend the drift into a near-circular orbit
+        _dt.crossVectors(d.axis, _dh); if (_dt.lengthSq() < 1e-4) _dt.crossVectors(_dv.set(1, 0, 0), _dh);
+        _dt.normalize().multiplyScalar(d.dir * Math.sqrt(mu * r * r / k)).add(m.dv.vel);
+        d.vel.lerp(_dt, 1 - Math.exp(-2 * dt));
+      }
+    }
+    if (b === m) d.vel.copy(d.vel0).multiplyScalar(Math.pow(1 - Math.min(1, disT / cfg.dmgDecelTime), 2));   // the biggest piece slows to a halt, as the damaged ship does
+    mesh.position.addScaledVector(d.vel, dt);
+    const wl = d.ang.length();
+    if (wl > 1e-6) { mesh.quaternion.premultiply(_dq.setFromAxisAngle(_dh.copy(d.ang).divideScalar(wl), wl * dt)).normalize(); }
+    mesh.updateMatrixWorld(true);
+  }
+}
+function stepDamage(dt) {
+  if (!damaged) return;
+  damageT += dt;
+  speedFactor = Math.pow(1 - Math.min(1, damageT / cfg.dmgDecelTime), 2);       // eases down to 0
+  const el = Math.max(0, 1 - damageT / cfg.dmgEngineOffTime);
+  if (el !== engineLevel) { engineLevel = el; applyEngine(); }
+}
+function startDmgSmoke(pt, n) {      // pt / n: where the projectile left the target and the outward normal there
+  const qi = target.quaternion.clone().invert();
+  dmgSmoker = { local: pt.clone().sub(target.position).applyQuaternion(qi), nLocal: n.clone().applyQuaternion(qi), pos: new V3(), n: new V3(), acc: 0 };
+}
+// Holes of the latest projectiles (entry + exit each): each gets an inner-glow spot on the hull and a light ray shooting out of it.
+// The newest `dmgRayKeep` hits stay lit; older ones are switched off.
+function setDmgHoles(p, exitPt, exitN) {
+  const qi = target.quaternion.clone().invert();
+  const hits = [[p.entryHit, p.dir.clone().negate(), 'In'], [p.exitHit, p.dir.clone(), 'Out']].filter(x => x[0]);   // each ray follows the penetration line: back along it at the entry, onward at the exit
+  for (const [h, dir, kind] of hits) {
+    const s = { x: h.x, y: h.y, r: cfg.dmgGlowSize * projR() * PPU, age: 0, inner: true, ph: Math.random() * 6.28 };
+    h.f.heat.push(s);
+    dmgHoles.push({ kind, glow: { f: h.f, s }, pulse: 1, local: h.pt.clone().sub(target.position).applyQuaternion(qi), nLocal: dir.applyQuaternion(qi), sLocal: h.n.clone().applyQuaternion(qi), sn: new V3(), pos: new V3(), n: new V3() });
+  }
+  while (dmgHoles.length > cfg.dmgRayKeep * 2) {                 // drop the oldest hits
+    const o = dmgHoles.shift(), i = o.glow.f.heat.indexOf(o.glow.s);
+    if (i >= 0) o.glow.f.heat.splice(i, 1); o.glow.f.heatDirty = true;
+  }
+  const eh = p.exitHit;                                          // smoke keeps coming out of the latest exit hole
+  startDmgSmoke(eh ? eh.pt : exitPt, eh ? eh.n : exitN);
+}
+// Light ray: additive crossed planes shooting out of a hole along its direction (as if the inside were lit) + a glare sprite at the hole
+const rayTex = (() => {
+  const c = document.createElement('canvas'); c.width = 64; c.height = 128;
+  const g = c.getContext('2d'), im = g.createImageData(64, 128);
+  for (let y = 0; y < 128; y++) for (let x = 0; x < 64; x++) {
+    const u = Math.abs(x / 63 * 2 - 1), v = y / 127;              // u: across (0 centre), v: 0 base → 1 tip
+    const a = Math.pow(Math.max(0, 1 - u * u), 2.2) * Math.pow(1 - v, 1.5) * Math.min(1, v * 40 + 0.2);
+    const i = (y * 64 + x) * 4; im.data[i] = im.data[i + 1] = im.data[i + 2] = 255; im.data[i + 3] = Math.round(a * 255);
+  }
+  g.putImageData(im, 0, 0);
+  return new THREE.CanvasTexture(c);
+})();
+const rayPool = [];                  // one ray object per lit hole, created on demand
+function makeRay() {
+  const group = new THREE.Group(); group.visible = false; scene.add(group);
+  const glare = new THREE.Sprite(new THREE.SpriteMaterial({ map: soft, color: 0xffffff, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, depthTest: false }));   // no depth test: a billboard centred on the hull would be cut by it; it is faded by view angle instead
+  group.add(glare);
+  const meshes = [];
+  for (let i = 0; i < 3; i++) {      // three planes around the axis so the shaft reads from any side
+    const m = new THREE.MeshBasicMaterial({ map: rayTex, color: 0xffffff, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+    const g = new THREE.BufferGeometry();                       // own geometry: its base edge is re-cut to the hull surface every frame
+    g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(12), 3).setUsage(THREE.DynamicDrawUsage));
+    g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array([0, 1, 1, 1, 1, 0, 0, 0]), 2));
+    g.setIndex([0, 1, 2, 0, 2, 3]);
+    const mesh = new THREE.Mesh(g, m); mesh.rotation.z = i * Math.PI / 3; mesh.frustumCulled = false;
+    group.add(mesh); meshes.push(mesh);
+  }
+  return { group, glare, meshes };
+}
+const _rl = new V3(), _rq = new THREE.Quaternion(), _rv = new V3(), _rz = new V3(0, 0, 1), _rc = new THREE.Color(), _rw = new THREE.Color(1, 1, 1);
+function updateDmgRay(dt) {
+  const base = 1 - cfg.dmgGlowFlicker * (0.5 + 0.5 * Math.sin(glowT * 11) * Math.sin(glowT * 4.3));
+  while (rayPool.length < dmgHoles.length) rayPool.push(makeRay());
+  for (let k = 0; k < rayPool.length; k++) {
+    const r = rayPool[k], h = dmgHoles[k];
+    if (!h) { r.group.visible = false; continue; }
+    h.pulse *= Math.pow(0.25, dt);                               // a fresh hit flares up and settles
+    const c = q => cfg['dmgRay' + h.kind + q], fl = base * (1 + 1.2 * h.pulse);
+    r.group.visible = c('Bright') > 0 && c('Length') > 0;
+    if (!r.group.visible) continue;
+    const L = c('Length'), w0 = c('Width') / 2, w1 = w0 * c('Spread');
+    h.pos.copy(h.local).applyQuaternion(target.quaternion).add(target.position);   // the hole rides on the ship
+    h.n.copy(h.nLocal).applyQuaternion(target.quaternion);
+    h.sn.copy(h.sLocal).applyQuaternion(target.quaternion);            // true outward surface normal at the hole
+    r.group.position.copy(h.pos).addScaledVector(h.sn, 0.015);         // a hair above the hull
+    r.group.quaternion.setFromUnitVectors(_rz, h.n);
+    _rl.copy(h.sn).applyQuaternion(_rq.copy(r.group.quaternion).invert());   // surface normal in the ray's own frame (z = ray direction)
+    const nz = Math.max(0.15, _rl.z);
+    r.meshes.forEach((m, i) => {     // each shaft plane's base edge is laid exactly in the surface plane: no gap to the hull, nothing dipping into it
+      const f = i * Math.PI / 3, t = (_rl.x * Math.cos(f) + _rl.y * Math.sin(f)) / nz, p = m.geometry.attributes.position;
+      p.setXYZ(0, -w0, 0, w0 * t); p.setXYZ(1, w0, 0, -w0 * t); p.setXYZ(2, w1, 0, L); p.setXYZ(3, -w1, 0, L);
+      p.needsUpdate = true;
+    });
+    _rc.set(cfg.dmgGlowColor).multiplyScalar(c('Bright') * fl * 0.55);
+    for (const m of r.meshes) m.material.color.copy(_rc);
+    r.glare.material.color.set(cfg.dmgGlowColor).lerp(_rw, 0.35).multiplyScalar(c('Bright') * cfg.dmgRayOrigin * fl * Math.min(1, Math.max(0, _rv.copy(camera.position).sub(h.pos).normalize().dot(h.sn)) * 4));   // fades out when seen from behind / edge-on, so it never shows through the hull
+    r.glare.scale.setScalar(c('Width') * 2.6); r.glare.position.z = 0;
+  }
+}
+function updateDmgSmoke(dt) {
+  const e = dmgSmoker;
+  if (!e) return;
+  e.pos.copy(e.local).applyQuaternion(target.quaternion).add(target.position);
+  e.n.copy(e.nLocal).applyQuaternion(target.quaternion);
+  e.acc += cfg.dmgSmokeRate * dt;
+  while (e.acc >= 1) {
+    e.acc -= 1;
+    const v = rndVec().multiplyScalar(cfg.dmgSmokeSpread);
+    if (v.dot(e.n) < 0) v.addScaledVector(e.n, -2 * v.dot(e.n));
+    v.addScaledVector(e.n, cfg.dmgSmokeForce * (0.55 + Math.random() * 0.9));
+    const at = e.pos.clone().addScaledVector(e.n, 0.04).addScaledVector(rndVec(), 0.06);
+    spawn(at, v, cfg.dmgSmokeSize * 0.4, cfg.dmgSmokeSize * cfg.dmgSmokeGrowth * (0.74 + 0.53 * Math.random()), cfg.dmgSmokeLife * (0.7 + 0.3 * Math.random()),
+      cfg.dmgSmokeColor, false, cfg.dmgSmokeOpacity, cfg.dmgSmokeDrag, -cfg.dmgSmokeGravity);
+  }
+}
+let flashI = 0;
+function flashAt(pos, amount) { fxLight.position.copy(pos); flashI = amount * 6; }
+
+function shieldHitFx(p, repeat) {      // repeat = a continuing hit from a beam: it presses the shield down more gently
+  const pt = LAUNCH.clone().addScaledVector(p.dir, p.shieldT);
+  if (shieldHits.length >= 8) shieldHits.shift();
+  shieldHits.push({ dir: pt.clone().sub(target.position).applyQuaternion(_qa.copy(target.quaternion).invert()).normalize(), age: 0 });
+  shieldTarget = repeat ? Math.max(0.12, shieldTarget * 0.85) : shieldTarget * 0.5; shieldIdle = 0;
+  spawn(pt, new V3(), 0.4, 2.2, 0.3, cfg.shieldColor, true, 0.9, 0, 0);
+}
+function updateShield(dt) {
+  const u = shieldMat.uniforms;
+  u.uTime.value += dt;
+  shieldIdle += dt;
+  if (shieldIdle >= cfg.shieldRegen) shieldTarget = 1;                 // not hit for X seconds: regenerate fully
+  shieldLevel += (shieldTarget - shieldLevel) * Math.min(1, dt * (shieldTarget > shieldLevel ? 1.5 : 6));   // regrows slower than it drops
+  u.uLevel.value = shieldLevel;
+  for (let i = shieldHits.length - 1; i >= 0; i--) {
+    shieldHits[i].age += dt;
+    if (shieldHits[i].age >= cfg.shieldRipple) shieldHits.splice(i, 1);
+  }
+  for (let i = 0; i < 8; i++) {
+    const h = shieldHits[i], v = u.uHits.value[i];
+    if (h) v.set(h.dir.x, h.dir.y, h.dir.z, h.age); else v.set(0, 0, 0, -1);
+  }
+}
+
+function contactFx(p) {
+  const pt = LAUNCH.clone().addScaledVector(p.dir, p.rb.tIn);
+  damageAt(LAUNCH, p.dir);                                    // entry spot
+  p.entryHit = lastHit;
+  const n = p.rb.inN.clone();                                  // outward normal of the entry face
+  for (let i = 0; i < cfg.contactCount; i++) {
+    const v = rndVec().multiplyScalar(cfg.contactSpread);
+    if (v.dot(n) < 0) v.addScaledVector(n, -2 * v.dot(n));
+    v.addScaledVector(n, cfg.contactForce * (0.4 + Math.random() * 1.2));
+    spawn(pt.clone().addScaledVector(n, 0.05), v, cfg.contactSize * 0.4, cfg.contactSize * cfg.contactGrowth * (0.72 + Math.random() * 0.56),
+      cfg.contactLife * (0.67 + Math.random() * 0.67), 0x959ba5, false, 0.5, cfg.contactDrag, -cfg.contactGravity);
+  }
+  if (cfg.contactFlash > 0) {
+    spawn(pt.clone().addScaledVector(n, 0.08), new V3(), cfg.contactSize, cfg.contactSize * 3.4, 0.2,
+      cfg.flashColor, true, Math.min(1, cfg.contactFlash), 0, 0);
+    flashAt(pt.clone().addScaledVector(n, 0.7), cfg.contactFlash);
+  }
+}
+
+// Exit smoke: an emitter left at the exit hole that puffs smoke outward and tapers off over its duration
+const smokers = [];
+function updateSmokers(dt) {
+  for (let i = smokers.length - 1; i >= 0; i--) {
+    const e = smokers[i];
+    if (e.obj) { e.pos.copy(e.local); e.obj.localToWorld(e.pos); e.n.copy(e.nLocal).applyQuaternion(e.obj.quaternion); }
+    else { e.pos.copy(e.local).applyQuaternion(target.quaternion).add(target.position); e.n.copy(e.nLocal).applyQuaternion(target.quaternion); }
+    e.age += dt;
+    if (e.age >= cfg.smokeDuration) { smokers.splice(i, 1); continue; }
+    e.acc += cfg.smokeRate * (1 - e.age / cfg.smokeDuration) * dt;
+    while (e.acc >= 1) {
+      e.acc -= 1;
+      const v = rndVec().multiplyScalar(cfg.smokeSpread);
+      if (v.dot(e.n) < 0) v.addScaledVector(e.n, -2 * v.dot(e.n));
+      v.addScaledVector(e.n, cfg.smokeForce * (0.55 + Math.random() * 0.9));
+      const at = e.pos.clone().addScaledVector(e.n, 0.04).addScaledVector(rndVec(), 0.05 + cfg.coreSize);
+      spawn(at, v, cfg.smokeSize * 0.4, cfg.smokeSize * cfg.smokeGrowth * (0.74 + 0.53 * Math.random()), cfg.smokeLife * (0.7 + 0.3 * Math.random()),
+        cfg.smokeColor, false, cfg.smokeOpacity, cfg.smokeDrag, -cfg.smokeGravity);
+    }
+  }
+}
+
+function emitBurst(p, pt, k) {       // k = config prefix of the group
+  const base = SPEED * cfg[k + 'Speed'] / 100, spread = cfg[k + 'Spread'] * Math.PI / 180;
+  const tint = new THREE.Color(cfg[k + 'Color']), white = new THREE.Color(1, 1, 1);
+  for (let i = 0; i < cfg[k + 'Count']; i++) {
+    const perp = rndVec(); perp.addScaledVector(p.dir, -perp.dot(p.dir)).normalize();
+    const ang = spread * Math.random();
+    const v = p.dir.clone().multiplyScalar(Math.cos(ang)).addScaledVector(perp, Math.sin(ang))
+      .multiplyScalar(base * (0.55 + 0.45 * Math.random()));
+    const start = pt.clone().addScaledVector(p.dir, 0.03).addScaledVector(rndVec(), cfg.coreSize * 0.6);
+    spawn(start, v, cfg[k + 'Size'], cfg[k + 'Size'] * 0.3, cfg[k + 'Life'] * (0.6 + 0.4 * Math.random()),
+      tint.clone().lerp(white, Math.random() * 0.5), true, cfg[k + 'Bright'], 0.5, 0);
+  }
+}
+
+function burstFx(p) {
+  // Exit spot: cast back along the flight line from beyond the whole ship, so the first face it meets is the real last exit face on whichever block it is
+  // (independent of the ship's pose a frame ago); the hole point and normal then come from that face
+  damageAt(LAUNCH.clone().addScaledVector(p.dir, LAUNCH.distanceTo(target.position) + SHIELD_R + 1), p.dir.clone().negate());
+  p.exitHit = lastHit;
+  const pt = lastHit ? lastHit.pt.clone() : LAUNCH.clone().addScaledVector(p.dir, p.rb.tOut);
+  const exitN = lastHit ? lastHit.n.clone() : p.rb.outN.clone();    // outward normal of the exit face
+  const qi = target.quaternion.clone().invert();
+  const so = disassembled && lastHit ? lastHit.obj : null;           // loose debris: the emitter rides on the block that was hit
+  smokers.push(so ? { obj: so, pos: pt.clone(), local: so.worldToLocal(pt.clone()), nLocal: exitN.clone().applyQuaternion(_dq.copy(so.quaternion).invert()), n: exitN.clone(), age: 0, acc: 0 }
+    : { pos: pt.clone(), local: pt.clone().sub(target.position).applyQuaternion(qi), nLocal: exitN.clone().applyQuaternion(qi), n: exitN.clone(), age: 0, acc: 0 });   // the emitter rides on the ship
+  if (damaged) setDmgHoles(p, pt, exitN);   // every hit while damaged moves the light + smoke to this projectile's holes
+  emitBurst(p, pt, 'burst');         // group 1
+  emitBurst(p, pt, 'burst2');        // group 2: its own sliders, brighter and wider by default
+  if (cfg.heatFlashBright > 0) {     // exit flash: follows the surface heating spot (same position, size and colours)
+    const at = pt.clone().addScaledVector(exitN, 0.06), d = 2 * cfg.heatSize * projR() * cfg.heatFlashSize;
+    spawn(at, new V3(), d * 0.6, d, cfg.heatFlashTime, cfg.heatColor, true, cfg.heatFlashBright, 0, 0);               // bloom in the heat colour
+    spawn(at, new V3(), d * 0.3, d * 0.55, cfg.heatFlashTime * 0.4, 0xfff2dc, true, Math.min(1, cfg.heatFlashBright), 0, 0);   // white-hot core, as the heat spot starts
+  }
+}
+
+// ---------- Projectiles ----------
+const projectiles = [];
+// Aim at a random point inside the main cuboid (offset in the ship's own frame, as a share of its half sizes), so every shot still hits it
+function solveAimDebris(off) {       // loose debris: aim at the biggest piece, moving in a straight line at its current velocity
+  const m = bigB, D = cfg.dmgDecelTime, q = new THREE.Quaternion(), o = new V3(), p = new V3(), ax = new V3();
+  const a0 = Math.min(1, disT / D), travel = T => D / 3 * (Math.pow(1 - a0, 3) - Math.pow(1 - Math.min(1, (disT + T) / D), 3));   // ∫ (1 - t/D)² dt: the distance covered while it slows down
+  const wl = m.dv.ang.length(), at = T => {
+    p.copy(m.mesh.position).addScaledVector(m.dv.vel0, travel(T));
+    q.copy(m.mesh.quaternion); if (wl > 1e-6) q.premultiply(_dq.setFromAxisAngle(ax.copy(m.dv.ang).divideScalar(wl), wl * T));
+    return p.clone().add(o.copy(off).applyQuaternion(q));
+  };
+  let lo = 0, hi = (LAUNCH.distanceTo(m.mesh.position) + 60) / SPEED;
+  for (let i = 0; i < 60; i++) { const mid = (lo + hi) / 2; if (at(mid).distanceTo(LAUNCH) - SPEED * mid > 0) lo = mid; else hi = mid; }
+  return { T: hi, point: m.mesh.position.clone().addScaledVector(m.dv.vel0, travel(hi)), aim: at(hi) };
+}
+function solveAim(off) {
+  if (disassembled && bigB) return solveAimDebris(off);
+  const w = orbitOmega(), p = new V3(), o = new V3(), q = new THREE.Quaternion();
+  const gap = T => orbitPos(orbitAngle + w * T, p).add(o.copy(off).applyQuaternion(q.setFromAxisAngle(UP, -(orbitAngle + w * T)))).distanceTo(LAUNCH) - SPEED * T;
+  let lo = 0, hi = (LAUNCH_DIST + cfg.orbitR + 4) / SPEED + 1e-3;
+  for (let i = 0; i < 60; i++) { const mid = (lo + hi) / 2; if (gap(mid) > 0) lo = mid; else hi = mid; }
+  const point = orbitPos(orbitAngle + w * hi, new V3());
+  return { T: hi, point, aim: point.clone().add(off.clone().applyQuaternion(q.setFromAxisAngle(UP, -(orbitAngle + w * hi)))) };
+}
+function fire() {
+  const k = cfg.aimRandom, off = new V3((Math.random() * 2 - 1) * MAIN_H.x * k, (Math.random() * 2 - 1) * MAIN_H.y * k, (Math.random() * 2 - 1) * MAIN_H.z * k);
+  const { T, point, aim } = solveAim(off);                         // where the ship centre will be when the projectile arrives, and the chosen spot on its main block
+  const dir = aim.clone().sub(LAUNCH).normalize();
+  const rb = shipRay(LAUNCH, dir, point, _qb.setFromAxisAngle(UP, -(orbitAngle + orbitOmega() * T))) || { tIn: Infinity, tOut: LAUNCH_DIST * 2 + 40, inN: dir.clone().negate(), outN: dir.clone() };   // predicted ship: the real, moving ship takes over in update(); a miss keeps a harmless placeholder
+  const core = new THREE.Mesh(coreGeo, coreMat), halo = new THREE.Sprite(haloMat);
+  scene.add(core, halo);
+  // p.t is the distance travelled by the nose; the cylinder body extends backwards from it
+  const trail = { t: 0, end: 0, done: false, dir, r: makeRibbon(TRAIL_M) }; trails.push(trail);
+  projectiles.push({ dir, rb, t: 0, tIn: 0, pos: LAUNCH.clone(), core, halo, contact: false, exited: false,
+    shieldT: 0, shieldHit: false, trail });
+}
+
+// Projectile trail: one camera-facing ribbon along the flight line. A point on it that the projectile passed `age` seconds ago
+// is dimmer and thinner the older it is; the ribbon outlives the projectile and vanishes once all of it has faded.
+const trails = [], TRAIL_M = 28, _P0 = new V3();
+function drawProjTrail(tr, L) {
+  const r = tr.r, d0 = Math.max(0, tr.t - L), d1 = tr.end;           // visible stretch, as distances from the launcher
+  if (d1 - d0 < 1e-3) { r.geo.setDrawRange(0, 0); return; }
+  _tc0.set(cfg.trailColor);
+  const op = Math.min(1, cfg.trailOpacity * 1.5);
+  for (let i = 0; i < TRAIL_M; i++) {
+    const d = d0 + (d1 - d0) * i / (TRAIL_M - 1), k = Math.min(1, Math.max(0, (tr.t - d) / L));   // k: 0 = just passed, 1 = fully faded
+    _P0.copy(LAUNCH).addScaledVector(tr.dir, d);
+    _S.crossVectors(tr.dir, _V.copy(camera.position).sub(_P0));
+    if (_S.lengthSq() < 1e-12) _S.set(1, 0, 0);
+    _S.normalize().multiplyScalar(0.5 * cfg.trailSize * (1 - 0.7 * k));
+    const a = op * (1 - k);
+    for (let j = 0; j < 2; j++) {
+      const v = 2 * i + j, sg = j ? 1 : -1;
+      r.pos[v * 3] = _P0.x + sg * _S.x; r.pos[v * 3 + 1] = _P0.y + sg * _S.y; r.pos[v * 3 + 2] = _P0.z + sg * _S.z;
+      r.col[v * 3] = _tc0.r; r.col[v * 3 + 1] = _tc0.g; r.col[v * 3 + 2] = _tc0.b;
+      r.alp[v] = a;
+    }
+  }
+  for (const k in r.attrs) r.attrs[k].needsUpdate = true;
+  r.geo.setDrawRange(0, (TRAIL_M - 1) * 6);
+}
+function updateProjectileTrails(dt) {
+  const L = SPEED * cfg.trailFade;                                    // fade time expressed as flight distance
+  for (let i = trails.length - 1; i >= 0; i--) {
+    const tr = trails[i];
+    tr.t += SPEED * dt;                                               // same clock as the projectile's travelled distance
+    if (tr.done && tr.t - tr.end >= L) { scene.remove(tr.r.mesh); tr.r.geo.dispose(); tr.r.mat.dispose(); trails.splice(i, 1); continue; }
+    drawProjTrail(tr, L);
+  }
+}
+
+function update(dt) {
+  stepDamage(dt);
+  stepDebris(dt);
+  if (!disassembled) orbitAngle += orbitOmega() * dt;
+  shield.visible = cfg.shieldOn && !disassembled;                  // no shield once the ship is broken apart
+  placeTarget();                     // move the ship (and its shield) first; everything below is tested against its current pose
+  glowT += dt;
+  for (const g of engineGlows) if (g.role !== 'plate') g.m.opacity = g.base * cfg.engineBright * engineLevel * (1 - cfg.engineFlicker * (0.5 + 0.5 * Math.sin(glowT * cfg.engineFlickSpeed + g.ph)));   // engine flicker
+  updateEngineTrails(dt);
+  for (let i = projectiles.length - 1; i >= 0; i--) {
+    const p = projectiles[i];
+    p.t += SPEED * dt;
+    p.pos.copy(LAUNCH).addScaledVector(p.dir, p.t);                  // nose of the projectile
+    if (!p.shieldHit && !disassembled) {                                              // the shield moves with the cube, so test the sphere where it is now
+      const st = raySphere(fromTarget(), p.dir, SHIELD_R);
+      if (st !== null && p.t >= st) { p.shieldHit = true; p.shieldT = st; if (cfg.shieldOn) shieldHitFx(p); }
+    }
+    const rb = shipRay(LAUNCH, p.dir, target.position, target.quaternion);   // the flight line against the ship where it is now
+    if (!p.contact && rb && p.t >= rb.tIn && p.t <= rb.tOut + SPEED * dt) { p.contact = true; p.rb = rb; p.tIn = rb.tIn; contactFx(p); onHit(p); }
+    if (p.contact && !p.exited) {
+      if (rb) p.rb = rb;
+      if (!rb || p.t >= p.rb.tOut) { p.exited = true; burstFx(p); }   // line no longer meets the cube: it has left it
+    }
+    p.trail.end = Math.max(0, (cfg.stopTrail && p.contact ? Math.min(p.t, p.tIn) : p.t) - cfg.coreLength);   // trail runs from the launcher to the rear of the core (or to the surface once stopped)
+    const len = cfg.coreLength;
+    p.core.position.copy(p.pos).addScaledVector(p.dir, -len / 2);    // body extends backwards from the nose
+    p.core.quaternion.setFromUnitVectors(UP, p.dir);
+    p.core.scale.set(cfg.coreSize, len, cfg.coreSize);
+    p.halo.position.copy(p.core.position).addScaledVector(p.dir, cfg.haloOffset * len); p.halo.scale.setScalar(cfg.haloSize);
+    if (p.t > p.rb.tOut + 30) { scene.remove(p.core, p.halo); p.trail.done = true; projectiles.splice(i, 1); }   // the trail ribbon fades on its own
+  }
+  const live = projectiles[projectiles.length - 1];
+  if (live) projLight.position.copy(live.pos);
+  projLight.intensity = live ? 3 : 0;
+
+  stepParticles(dt);
+  flashI *= Math.pow(0.002, dt); fxLight.intensity = flashI;
+  updateHeat(dt);
+  updateProjectileTrails(dt);
+  updateSmokers(dt);
+  updateDmgSmoke(dt);
+  updateDmgRay(dt);
+  updateShield(dt);
+  updateFog(dt);
+  updateEta();
+}
+
+// ---------- Camera ----------
+// Every view looks at a point, then is pulled back along its line until the listed points fit inside the part of the
+// screen not covered by the settings panel. Views marked `follow` ride along with the moving cube.
+const PATH_LEN = LAUNCH.z - H, MID_Z = (H + LAUNCH.z) / 2;   // launcher-to-orbit-centre distance and the middle of the flight path
+const P = (x, y, z) => new V3(x, y, z);
+const nearCube = (x, y, z) => P(x, y, z).add(target.position);   // a point given relative to the cube's current position
+const orbitBox = () => {             // corners of the box that holds the whole orbit
+  const e = cfg.orbitR + shipR, pts = [];
+  for (const x of [-e, e]) for (const y of [-shipR, shipR]) for (const z of [-e, e]) pts.push(P(x, y, z));
+  return pts;
+};
+const cubeCorners = () => {
+  const pts = [];
+  for (const x of [-shipR, shipR]) for (const y of [-shipR, shipR]) for (const z of [-shipR, shipR]) pts.push(nearCube(x, y, z));
+  return pts;
+};
+const kv = () => Math.max(1, shipR / 3);   // close-up distances grow with the ship
+const VIEWS = {
+  back: () => ({ p: P(4.5, 3, -9), t: P(0, 0, 0), fit: [...orbitBox(), LAUNCH] }),          // behind the orbit, launcher far ahead
+  top: () => ({ p: P(0, 30, MID_Z + 5), t: P(0, 0, MID_Z), fit: [...orbitBox(), LAUNCH] }),  // looking down on the orbit
+  closeback: () => ({ p: nearCube(2.5 * kv(), 0.5, -5.5 * kv()), t: nearCube(0, -0.5, 3), fit: [target.position.clone(), LAUNCH], follow: true }),
+  far: () => ({ p: P(Math.sqrt(1.25) * PATH_LEN, PATH_LEN, MID_Z), t: P(0, 0, MID_Z), fit: [LAUNCH, ...orbitBox()] }),
+  behind: () => ({ p: P(3.5, 3, LAUNCH.z + 10), t: P(0, 0, 0), fit: orbitBox() }),
+  close: () => ({ p: nearCube(5.5 * kv(), 2.5 * kv(), 6.5 * kv()), t: target.position.clone(), fit: cubeCorners(), follow: true })
+};
+let yaw = 0, pitch = 0, viewFollow = false;
+const prevTarget = new V3(), followD = new V3();
+function applyLook() { camera.rotation.set(pitch, yaw, 0, 'YXZ'); }
+
+function setView() {                 // jump to a preset, then free-look takes over from there
+  const v = VIEWS[$('view').value](), t = v.t, p = v.p, off = p.clone().sub(t);
+  viewFollow = !!v.follow;
+  const d = t.clone().sub(p).normalize();
+  yaw = Math.atan2(-d.x, -d.z); pitch = Math.asin(d.y);
+  applyLook();
+  const pts = v.fit;
+  for (let i = 0; i < 80; i++) {     // pull back along the view line until everything fits (portrait phones need this)
+    camera.position.copy(t).addScaledVector(off, Math.pow(1.05, i));
+    if (fits(pts)) break;
+  }
+  userMoved = false;
+}
+function fits(pts) {
+  const o = obstruct();
+  const cx = -o.r / innerWidth, cy = (o.b - o.t) / innerHeight;    // centre of the uncovered area in NDC
+  const hx = 1 - o.r / innerWidth, hy = 1 - (o.b + o.t) / innerHeight;   // and its half size
+  camera.updateMatrixWorld();
+  for (const q of pts) {
+    const c = q.clone().applyMatrix4(camera.matrixWorldInverse);
+    if (c.z > -0.5) return false;                                  // at or behind the camera
+    const n = c.applyMatrix4(camera.projectionMatrix);
+    if (Math.abs(n.x - cx) > 0.9 * hx || Math.abs(n.y - cy) > 0.9 * hy) return false;   // inside the uncovered area, with margin
+  }
+  return true;
+}
+function obstruct() {                // part of the screen covered by the open settings panel
+  const t = 0;                                       // no header bar any more
+  if (panel.classList.contains('closed')) return { r: 0, b: 0, t };
+  return matchMedia('(max-width:700px)').matches ? { r: 0, b: panel.offsetHeight, t } : { r: panel.offsetWidth, b: 0, t };
+}
+function frame() {                   // the view offset moves the optical axis to the centre of the uncovered area
+  const o = obstruct(), W = innerWidth, Hh = innerHeight;
+  camera.aspect = W / Hh;
+  camera.setViewOffset(W, Hh, o.r / 2, (o.b - o.t) / 2, W, Hh);
+  camera.updateProjectionMatrix();
+  renderer.setSize(W, Hh);
+  if (composer) composer.setSize(W, Hh);
+}
+
+// Hold left mouse button (or drag a finger) on the scene to look around
+const canvas = renderer.domElement;
+const ptrs = new Map();              // active pointers (left mouse button or touches): id -> last position
+let pinch = 0, userMoved = false;
+const pinchDist = () => { const [a, b] = [...ptrs.values()]; return Math.hypot(a.x - b.x, a.y - b.y); };
+canvas.addEventListener('pointerdown', e => {
+  if (e.pointerType === 'mouse' && e.button !== 0) return;
+  ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  canvas.setPointerCapture(e.pointerId); canvas.style.cursor = 'grabbing';
+  if (ptrs.size === 2) pinch = pinchDist();
+});
+canvas.addEventListener('pointermove', e => {
+  const q = ptrs.get(e.pointerId);
+  if (!q) return;
+  const dx = e.clientX - q.x, dy = e.clientY - q.y;
+  q.x = e.clientX; q.y = e.clientY;
+  userMoved = true;
+  if (ptrs.size === 1) {             // one pointer: look around
+    yaw -= dx * 0.005;
+    pitch = Math.max(-1.5, Math.min(1.5, pitch - dy * 0.005));
+    applyLook();
+  } else if (ptrs.size === 2) {      // two fingers: pinch moves the camera forward / back
+    const dist = pinchDist(), cp = Math.cos(pitch);
+    camera.position.addScaledVector(new V3(-Math.sin(yaw) * cp, Math.sin(pitch), -Math.cos(yaw) * cp), (dist - pinch) * 0.08);
+    pinch = dist;
+  }
+});
+const stopDrag = e => { ptrs.delete(e.pointerId); if (!ptrs.size) canvas.style.cursor = 'grab'; };
+canvas.addEventListener('pointerup', stopDrag);
+canvas.addEventListener('pointercancel', stopDrag);
+
+// W A S D move the camera (Q and E go down and up)
+const keys = new Set();
+const MOVE_SPEED = 9;
+function moveCamera(dt) {
+  const f = (keys.has('KeyW') ? 1 : 0) - (keys.has('KeyS') ? 1 : 0);
+  const s = (keys.has('KeyD') ? 1 : 0) - (keys.has('KeyA') ? 1 : 0);
+  const u = (keys.has('KeyE') ? 1 : 0) - (keys.has('KeyQ') ? 1 : 0);
+  if (!f && !s && !u) return;
+  userMoved = true;
+  const cp = Math.cos(pitch);
+  const fwd = new V3(-Math.sin(yaw) * cp, Math.sin(pitch), -Math.cos(yaw) * cp);
+  const right = new V3(Math.cos(yaw), 0, -Math.sin(yaw));
+  camera.position.addScaledVector(fwd, f * MOVE_SPEED * dt)
+    .addScaledVector(right, s * MOVE_SPEED * dt)
+    .addScaledVector(UP, u * MOVE_SPEED * dt);
+}
+
+// ---------- Wiring ----------
+$('fire').addEventListener('click', fire);
+let paused = false;                  // freezes projectiles, particles and cooling; the camera still moves
+function togglePause() {
+  paused = !paused;
+  $('pause').textContent = paused ? 'Resume (P)' : 'Pause (P)';
+  $('pause').blur();
+}
+$('pause').addEventListener('click', togglePause);
+cfg.shieldOn = $('shieldChk').checked;
+$('shieldChk').addEventListener('change', e => { cfg.shieldOn = e.target.checked; apply(); e.target.blur(); });
+cfg.fogOn = $('fogChk').checked;
+$('fogChk').addEventListener('change', e => { cfg.fogOn = e.target.checked; apply(); e.target.blur(); });
+$('bloomChk').checked = cfg.bloomOn;
+$('bloomChk').addEventListener('change', e => { cfg.bloomOn = e.target.checked; e.target.blur(); });
+$('view').addEventListener('change', e => { setView(); e.target.blur(); });
+addEventListener('resize', () => { frame(); if (!userMoved) setView(); });   // re-frame on rotation unless the user moved the camera
+// Settings panel: collapsible, collapsed by default on phones
+const setPanel = open => {
+  panel.classList.toggle('closed', !open);
+  $('toggle').textContent = open ? 'Hide settings' : 'Settings';
+  $('toggle').setAttribute('aria-expanded', open);
+  frame(); if (!userMoved) setView();                 // re-centre for the new uncovered area
+};
+$('toggle').addEventListener('click', e => { setPanel(panel.classList.contains('closed')); e.target.blur(); });
+setPanel(!matchMedia('(max-width:700px), (pointer:coarse)').matches);   // open on desktop, collapsed on mobile
+addEventListener('keydown', e => {
+  if (e.target.tagName === 'SELECT') return;
+  if (['KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyQ', 'KeyE'].includes(e.code)) { keys.add(e.code); return; }
+  if (e.code === 'KeyP') { if (!e.repeat) togglePause(); return; }
+  if (e.code !== 'Space' || e.repeat || ['BUTTON', 'INPUT'].includes(e.target.tagName)) return;
+  e.preventDefault(); fire();
+});
+addEventListener('keyup', e => keys.delete(e.code));
+addEventListener('blur', () => keys.clear());
+
+let last = performance.now(), lastDraw = 0;
+(function loop(now) {
+  if (now - lastDraw < 13) { requestAnimationFrame(loop); return; }   // cap at roughly 60-72 fps on high-refresh monitors
+  lastDraw = now;
+  const raw = Math.min((now - last) / 1000, 0.05);   // real time: camera ignores the time-scale slider
+  last = now;
+  if (!paused) update(raw * cfg.timeScale);
+  if (viewFollow) camera.position.add(followD.copy(target.position).sub(prevTarget));   // follow views ride along with the cube
+  prevTarget.copy(target.position);
+  moveCamera(raw);
+  addCloud.mat.uniforms.uHalfH.value = normCloud.mat.uniforms.uHalfH.value = renderer.getDrawingBufferSize(_v2).y * 0.5;
+  if (composer && cfg.bloomOn) composer.render(); else renderer.render(scene, camera);
+  requestAnimationFrame(loop);
+})(last);
+
+syncShip(); placeTarget(); prevTarget.copy(target.position);
+frame(); setView(); apply();
+// Draw the eye to the Fire button: one glow 2.5 s after load, then one more every 10 s, but only until the user presses any button or key
+let interacted = false;
+const stopGlow = () => { interacted = true; $('fire').classList.remove('attn'); };
+for (const ev of ['pointerdown', 'click']) addEventListener(ev, e => { if (e.target.closest && e.target.closest('button')) stopGlow(); }, true);
+addEventListener('keydown', stopGlow, true);
+function glowFire() {
+  if (interacted) return;
+  $('fire').classList.add('attn');
+  setTimeout(() => $('fire').classList.remove('attn'), 2400);   // end of the single pulse
+  setTimeout(glowFire, 10000);                                  // next reminder, unless something was pressed meanwhile
+}
+setTimeout(glowFire, 2500);
+})();
+</script>
+</body>
+</html>

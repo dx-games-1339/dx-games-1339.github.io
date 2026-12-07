@@ -157,6 +157,66 @@ Players cannot directly control spacecraft after combat begins.
 
 The player can observe the match and its results.
 
+## 3.7. Menu and Game Navigation Flow
+
+The following chart maps the menu and match progression described in this
+specification. The Demo, Glossary, and 3D Testing Scene remain placeholder
+screens displaying `Coming Soon`. The chart does not introduce a post-match
+results screen because one is not specified elsewhere in this document.
+
+```mermaid
+flowchart TD
+    MAIN["Main Menu"]
+
+    MAIN -->|Launch Match| CONFIG["Match Configuration"]
+    MAIN -->|Launch Demo| DEMO["Demo — Coming Soon"]
+    MAIN -->|Glossary| GLOSSARY["Glossary — Coming Soon"]
+    MAIN -->|3D Testing Scene| TEST["3D Testing Scene — Coming Soon"]
+
+    DEMO -->|Back| MAIN
+    GLOSSARY -->|Back| MAIN
+    TEST -->|Back| MAIN
+
+    CONFIG --> MAP["Select Battlefield"]
+    MAP --> OPP["Configure Opponents"]
+    OPP --> BUDGET["Set Match Budget"]
+    BUDGET --> LOBBY["Fleet Lobby"]
+
+    LOBBY --> HULL["Purchase Spacecraft Hulls"]
+    HULL --> EQUIP["Assign Equipment"]
+    EQUIP --> SETTINGS["Configure Orders, Priorities and Tactics"]
+    SETTINGS --> REVIEW["Review Fleet"]
+    REVIEW -->|Continue editing| HULL
+    REVIEW -->|Launch Match| DEPLOY["Match Deployment"]
+    LOBBY -->|Exit| MAIN
+
+    DEPLOY --> PLACE["Current Player Positions Fleet"]
+    PLACE --> READY{"Player presses READY?"}
+    READY -->|No| PLACE
+    READY -->|Yes, players remain| NEXT["Next Local Player Deploys"]
+    NEXT --> PLACE
+    READY -->|Yes, all players ready| COMBAT["Autonomous Combat"]
+    COMBAT --> OBSERVE["Observe Combat and Outcome"]
+```
+
+### Navigation notes
+
+- The Main Menu provides the four options listed in Section 3.1.
+- Launch Match opens Match Configuration, where the battlefield, opponents,
+  and budget are configured.
+- Completing configuration leads to the Fleet Lobby.
+- The Fleet Lobby supports purchasing hulls, assigning equipment,
+  configuring spacecraft, reviewing the fleet, exiting to the Main Menu,
+  and launching the match.
+- Launching the match opens Match Deployment.
+- In local multiplayer, players deploy in sequence. Each player presses
+  READY before the next player deploys. Combat begins when every player is
+  READY.
+- Combat is autonomous. Players observe the simulation and its outcome;
+  direct spacecraft commands are unavailable during combat.
+- The Demo, Glossary, and 3D Testing Scene open their specified placeholder
+  screens.
+
 # 4. Fleet Construction
 
 ## 4.1. General Rules
@@ -181,10 +241,6 @@ Two spacecraft hull types are available initially.
 
 ### Firefly
 
-Ogrika Mik small fighter :: Behance
-
-[behance.net](<https://www.behance.net/gallery/138526051/Ogrika-Mik-small-fighter?utm_source=chatgpt.com>)
-
 A small spacecraft hull.
 
 | Attribute | Value |
@@ -195,10 +251,6 @@ A small spacecraft hull.
 | Hull Cost | 100 |
 
 ### Mole
-
-GUNSHIP Concept by LeonovichDmitriy on DeviantArt
-
-[deviantart.com](<https://www.deviantart.com/leonovichdmitriy/art/GUNSHIP-Concept-445554009?utm_source=chatgpt.com>)
 
 A slightly larger spacecraft hull, but still considered small compared to future spacecraft types.
 
@@ -348,14 +400,73 @@ Spacecraft must be configurable before combat.
 
 The configuration system allows players to define how their spacecraft behave during autonomous combat.
 
-The initial configuration system must support:
+The initial configuration system uses three manually configured behavioural categories:
 
-- Combat orders.
-- Targeting priorities.
-- Weapon priorities.
-- Tactical preferences.
+- Targeting.
+- Movement.
+- Commands.
 
-The exact configuration options and available orders will be defined later.
+Players configure these behaviours in the Fleet Lobby. Each craft retains its selected configuration unchanged until the end of the match. Thinking cycles determine when a craft selects new tasks; they do not change its configured behaviour.
+
+### Targeting
+
+Target selection options:
+
+- **Random:** Selects a random enemy craft from the opposing fleet.
+- **Closest:** Prioritizes the closest enemy craft.
+- **Highest Hit Chance:** Prioritizes the enemy craft against which it currently has the highest hit chance.
+- **Respond to Commands:** Prioritizes targets highlighted by allied crafts.
+
+Targeting also has a firing criterion. This is not a separate thinking category:
+
+- **Fire at Will:** Fires as soon as the selected target can be engaged, subject to weapon availability and combat restrictions.
+- **Fire at Hit Chance X:** Fires only when the hit chance against the selected target reaches or exceeds the player-defined threshold X. If the hit chance is below X, the craft aims at the target and waits.
+
+### Movement Behaviour
+
+Movement behaviour options:
+
+- **Random:** Selects a random movement destination.
+- **Charge:** Moves towards the target selected by the targeting configuration, attempting to improve hit chance.
+- **Take Cover:** Prioritizes an available cover position.
+- **Respond to Commands:** Prioritizes movement instructions assigned by allied crafts.
+
+### Commands
+
+Command options:
+
+- **None:** Never assigns commands.
+- **Highlight Target:** When the craft selects a target, it highlights that enemy for allies to focus on.
+- **Highlight Cover:** Assigns a cover position for allies. It selects the cover point closest to itself. If no cover points are available, it assigns a random map position closest to itself.
+- **Highlight Aggression:** When an enemy craft targets this craft, it highlights that enemy as a target for allies.
+
+### Command Authority
+
+Every craft has an authority rank determined by its position in the Fleet Lobby roster when selected. The left-most craft has the highest authority; authority decreases from left to right. There is always one highest-authority craft.
+
+Commands from higher-authority crafts take precedence over commands from lower-authority crafts. If the highest-authority craft has not issued an applicable command, existing applicable commands from lower-authority crafts become available. The highest-authority craft that has issued an applicable command therefore supplies the command used by crafts configured to respond to commands.
+
+Lower-authority commands are retained as fallback commands rather than discarded when a higher-authority command becomes available. Cover assignments follow the same authority rule.
+
+Commands persist for 3 minutes after issuance. Expired commands are no longer available.
+
+If a craft configured to Respond to Commands has no applicable command available, it stands idle.
+
+### Thinking Cycles
+
+Each craft makes behavioural decisions through its own thinking cycle. The normal cycle duration is 15 seconds.
+
+At the beginning of an available thinking cycle, the craft evaluates the battlefield and selects tasks for its configured behavioural categories:
+
+1. Selects a target and applies its firing criterion.
+2. Selects a movement task or destination.
+3. Determines whether to issue a command to allies.
+
+The craft then executes the selected tasks until its next thinking cycle. It does not continuously re-evaluate its behaviour during execution.
+
+If a selected target becomes invalid, the craft does not immediately select a replacement. It waits until its next thinking cycle.
+
+The behavioural configuration remains fixed for the entire match; only the tasks selected during thinking cycles are reconsidered.
 
 # 8. Combat System
 
@@ -909,6 +1020,78 @@ Missed projectiles can visually deviate above or below their intended targets to
 
 These deviations are purely visual and do not represent an additional movement dimension.
 
+### Direct Movement
+
+Direct Movement is the standard movement mode. A craft accelerates towards its direct movement speed and travels in the desired direction towards its selected destination.
+
+While moving directly, a craft can operate normally: it can target, aim, fire, receive commands, and issue commands.
+
+The fastest craft, the Firefly, must take 5 minutes (300 seconds) to cross the full map diagonal at maximum direct movement speed.
+
+Let D be the battlefield diagonal:
+
+- Firefly direct movement speed: D / 300 per second.
+- Mole direct movement speed: D / 600 per second.
+
+The Mole's direct movement speed is half the Firefly's speed.
+
+### Jump
+
+Jump is a long-range movement mode. A craft selects a destination point, stops, and remains idle during jump preparation. When preparation finishes, it rapidly travels towards the destination.
+
+During both preparation and jump movement:
+
+- The craft cannot target anything.
+- The craft drops any existing target and aiming activity.
+- The craft cannot aim or fire.
+- Incoming enemy shots against a jumping craft are always considered huge misses.
+
+After reaching its destination, the craft resumes normal operation. A jump can be initiated again after completion without a cooldown, provided the destination is valid and within range.
+
+### Initial Jump Statistics
+
+Jump range is hardcoded in this version. A future version may derive it from the craft's energy statistics.
+
+| Statistic | Firefly | Mole |
+| --- | ---: | ---: |
+| Maximum jump range | 0.20D | 0.40D |
+| Jump preparation time | 45 seconds | 120 seconds |
+| Jump movement speed | 0.5D per second | 0.5D per second |
+| Jump cooldown | None | None |
+
+Jump movement speed is the same for both craft types. The maximum jump distance is measured as a straight-line distance between the craft's current position and its selected destination.
+
+Total jump travel time is:
+
+Tj = Tw + d / Vj
+
+Where:
+- Tj is total jump time.
+- Tw is jump preparation time.
+- d is the distance to the selected destination.
+- Vj is jump movement speed.
+
+A craft cannot jump if the destination is beyond its maximum jump range.
+
+### Choosing a Movement Type
+
+The movement behaviour selects a destination. The movement system then determines whether Direct Movement or Jump is the faster valid way to reach it.
+
+Direct Movement time:
+
+Td = d / Vd
+
+Jump is selected when the destination is within maximum jump range and jump travel time is shorter than direct movement time. Otherwise, the craft uses Direct Movement.
+
+With the current statistics, the approximate distance at which jumping becomes faster is:
+
+- Firefly: 0.152D (about 15.2% of the map diagonal).
+- Mole: 0.201D (about 20.1% of the map diagonal).
+
+This makes Fireflies use Direct Movement for most short and medium journeys, while Moles retain a reason to use Direct Movement but benefit from jumping for longer journeys.
+
+The movement task is committed for the duration of the current execution phase. The craft does not continuously reconsider its destination or movement type; it evaluates movement again during its next thinking cycle.
+
 ## 9.3. Environmental Condition Types
 
 The initial game version contains two environmental condition types:
@@ -1107,6 +1290,15 @@ The following areas are intentionally left for future specification:
 | Medium Cannon Visibility Increase | 40% |
 | Small Cannon Preferred Visibility | 2,000 |
 | Medium Cannon Preferred Visibility | 3,400 |
+| Firefly Direct Movement Full-Map Crossing Time | 300 seconds |
+| Mole Direct Movement Full-Map Crossing Time | 600 seconds |
+| Firefly Maximum Jump Range | 0.20 × map diagonal |
+| Mole Maximum Jump Range | 0.40 × map diagonal |
+| Firefly Jump Preparation Time | 45 seconds |
+| Mole Jump Preparation Time | 120 seconds |
+| Jump Movement Speed | 0.5 × map diagonal per second |
+| Thinking Cycle Duration | 15 seconds |
+| Command Persistence | 3 minutes |
 
 # 13\. Outstanding Design Decisions
 

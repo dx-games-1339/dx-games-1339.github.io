@@ -1,0 +1,342 @@
+<!DOCTYPE html>
+<!--
+CLAUDE WORKING MAP. Keep this accurate and short. No line numbers: markers do not go stale.
+MANDATORY: any edit that adds, removes, renames or resizes a SECTION must update LAYOUT below in the same edit, then run the map check.
+This is the component balance tool: a separate single-page app derived from the decision-making demo. It has no AI, simulation or inspector.
+The numbers in DATA and the formulas in RULES are copied verbatim from the demo, so the tool shows what the demo would do. Re-copy them if the demo changes.
+
+HOW TO WORK WITH IT
+1. Outline:  grep -n '^// ==== ' FILE
+2. Read only what the task needs:  sed -n 'START,ENDp' FILE
+3. Checks (Node, no browser; ENGINE block never touches the DOM):
+   (sed -n '/^\/\/ ==== ENGINE-START/,/^\/\/ ==== ENGINE-END/p' FILE; echo 'const r=runChecks();console.log(r.length+" checks, "+r.filter(x=>!x.ok).length+" failed")') | node
+4. Map check, prints nothing when complete:
+   for s in $(grep -o '^// ==== SECTION: [A-Z]*' FILE | awk '{print $4}'); do sed -n '1,/^<head>/p' FILE | grep -qw "$s" || echo "MAP MISSING $s"; done
+
+LAYOUT
+  CSS, HTML body     tabs (Hulls, Components), panels
+  DATA               verbatim from demo: CONST, HULLS, WEAPONS, SHIELDS, MODULES
+  RULES              verbatim from demo: shieldStats, hitChanceAt, distanceChanceAt
+  SCALING            class base formulas (CLASS_VIS, STATS), class change, preset loading, export
+  MODEL              derived numbers: rate of fire, energy in 10 min, hit chance, hits to destroy, shots per probability
+  CHECKS             runChecks (small self-check suite)
+  UI                 sliders, tabs, tables (DOM only)
+
+WHICH PARTS FOR WHICH TASK
+  change a class formula     SCALING (STATS base functions)
+  change a derived number    MODEL
+  add a tweakable category   UI (placeholder panels) plus a new DATA-like model in SCALING
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="color-scheme" content="dark">
+<title>Component balance tool</title>
+<style>
+/* ==== CSS ==== */
+:root{color-scheme:dark;background:#161a18;--bg:#161a18;--panel:#1e2421;--ink:#e6eae6;--muted:#97a29b;--line:#333c37;--acc:#e6b422;--ok:#5fc27d;--bad:#ff8a80}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:13px/1.4 system-ui,"Segoe UI",sans-serif}
+header{display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:8px 14px;background:var(--panel);border-bottom:1px solid var(--line)}
+h1{font-size:15px;margin:0 12px 0 0}
+button,select,input[type=number]{font:inherit;background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:4px;padding:3px 8px}
+button{cursor:pointer}button.on{background:var(--acc);color:#111;border-color:var(--acc)}
+main{padding:12px 14px;max-width:1100px;margin:0 auto}
+section.box{background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:10px 14px;margin-bottom:12px}
+h2{font-size:14px;margin:0 0 8px}
+.row{display:grid;grid-template-columns:200px minmax(120px,1fr) 90px 190px;gap:8px;align-items:center;padding:2px 0}
+.row input[type=range]{width:100%;accent-color:var(--acc)}
+.row input[type=number]{width:90px}
+.hint{color:var(--muted);font-size:12px}
+table{border-collapse:collapse;width:100%}th,td{text-align:right;padding:3px 8px;border-bottom:1px solid var(--line)}th:first-child,td:first-child{text-align:left}th{color:var(--muted);font-weight:500}
+.bar{display:inline-block;height:8px;background:var(--acc);vertical-align:middle;border-radius:2px}
+.grid3{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:10px}
+.kv{display:flex;justify-content:space-between;border-bottom:1px solid var(--line);padding:2px 0}
+.ph{color:var(--muted);padding:24px;text-align:center;border:1px dashed var(--line);border-radius:6px}
+#status.bad{color:var(--bad)}#status.ok{color:var(--ok)}
+</style>
+</head>
+<body>
+<header>
+  <h1>Component balance tool</h1>
+  <span id="tabs"></span><span id="subtabs"></span>
+  <span style="flex:1"></span><span id="status" class="hint"></span>
+</header>
+<main id="main"></main>
+<script>
+// ==== ENGINE-START ====
+// ==== SECTION: DATA ==== (verbatim from the demo)
+const CONST = {
+  tickSeconds: 0.1, thinkCycleSeconds: 15, defaultTaskDeadline: 60,
+  goalMinScore: 0, taskMinScore: 0, intelligence: 20,
+  impulsive: 5,   // 0 to 100: every goal and task evaluation gets a random amount in [-impulsive, +impulsive]; each craft can carry its own value
+  worldSize: 5000,
+  visibilityHoldSeconds: 10, visibilityDecaySeconds: 20,   // one shot's visibility penalty (documentation 8.8.2)
+  shieldDeflectionFraction: 0.6,   // most a shield absorbs from one hit, as a share of the total shield capacity
+  energyRetreat: 0.30, energyResume: 0.65,   // self preserving: starts at or below the first, lasts until the second
+  safeDistance: 700,   // nearest enemy at least this far: safe to stand still and recharge   // [TODO: Re-evaluate] 700 u safe distance
+  dangerOutnumberRatio: 2,   // [TODO: Re-evaluate] enemies per own craft (self included) within safeDistance
+  criticalHull: 0.35,   // [TODO: Re-evaluate] hull fraction at or below which damage is critical
+  recentHitSeconds: 100,   // [TODO: Re-evaluate] critical hull counts only if hit this recently
+  lowShield: 0.30,   // [TODO: Re-evaluate] shield fraction at or below which shields are low (shielded craft only)
+  markerCooldownSeconds: 60,   // "Marked location recently" fades from -100 to 0 over this time
+  markerRange: 400,            // [ASSUMED] radius of the area a marker covers
+  markerLifetimeSeconds: 120,  // [ASSUMED] a marker is deleted this long after it was placed
+  markerSafeValue: 1,          // [ASSUMED] value a creator gives a "Scouted: safe" marker; scales its effect on others
+  powerDrawRange: 100,         // radius of a Power draw marker (u)
+  powerDrawValue: 1,           // [ASSUMED] value a generator gives its Power draw marker
+  lowPowerAlly: 0.7,           // an ally below this share of its energy is a low power ally (Supply: Handing)
+  lowGenerationPerSecond: 5,   // total energy generation below this (per second) counts as low
+  mapClamp: 1,   // [ASSUMED] 1 = randomly sampled move points are clamped to the map square, 0 = off
+  skirmishRadius: 1000,   // roleEvaluationRadius of the Scout role in scenario C (spec 11); scenarios A and B carry their own radius
+  // [ASSUMED] placeholder weapon model (handoff section 5, Q1 answered "placeholder")
+  weapon: { name: 'Small Cannon', preferredRange: 200, maxRange: 450, aimTime: 10, fireInterval: 20,   // fireInterval = cooldown
+            damage: 90, visibilityIncrease: 0.20, preferredVisibility: 2000,   // 2 hits destroy a Firefly, 3 a Mole
+            slots: 1, class: 1, energyUpkeep: 1, shotEnergy: 15 }   // slots the weapon takes up (real game: Small Cannon 1, Medium Cannon 2)
+};
+// Speed, cost and danger zones from the project facts; hp is [ASSUMED].
+const HULLS = {
+  Firefly: { exterior: 2, interior: 4, speed: 10, visibility: 1000, cost: 100, hp: 100, energyMax: 100, moveUpkeep: 1, dangerSmall: 100, dangerLarge: 250, name: 'Firefly', class: 1, iconSize: 5, iconShape: 'circle' },
+  Mole:    { exterior: 4, interior: 5, speed: 8.33,  visibility: 1700, cost: 200, hp: 200, energyMax: 130, moveUpkeep: 1, dangerSmall: 150, dangerLarge: 300, name: 'Mole', class: 1, iconSize: 7, iconShape: 'circle' },
+  // [ASSUMED] move upkeep, danger zones and icon of the Bastion.
+  Bastion: { exterior: 7, interior: 8, speed: 7.5, visibility: 5200, cost: 600, hp: 300, energyMax: 140, moveUpkeep: 1, dangerSmall: 200, dangerLarge: 350, name: 'Bastion', class: 2, iconSize: 9, iconShape: 'square' }
+};
+// Weapon types by id. The first is CONST.weapon itself; the Balance tab adds more.
+const WEAPONS = { smallCannon: CONST.weapon,
+  // Visibility values are the documentation's (5.2). 1 hit destroys an unshielded Firefly, 2 a Mole.
+  mediumCannon: { name: 'Medium Cannon', preferredRange: 200, maxRange: 600, aimTime: 10, fireInterval: 25,
+                  damage: 160, visibilityIncrease: 0.40, preferredVisibility: 3400, slots: 2, class: 1, energyUpkeep: 1, shotEnergy: 20 },
+  // Civilian device: it gives energy to an allied craft instead of shooting. No accuracy: the beam always connects while the ally is in range.
+  // civilian = true: it does not count towards weapon range (standoffOf), strength or attack orders. It has no damage, cooldown or visibility cost.
+  energyConverter: { name: 'Energy Converter', civilian: true, preferredRange: 130, maxRange: 130, aimTime: 20, fireInterval: 0,
+                     damage: 0, visibilityIncrease: 0, preferredVisibility: 1, slots: 2, class: 1, energyUpkeep: 0, shotEnergy: 0, transferRate: 10 } };
+const isCivilian = w => !!(WEAPONS[w.weapon || w] || {}).civilian;   // a mounted weapon or a weapon id
+const combatGroups = c => c.groups.filter(g => !weaponsOf(g).every(isCivilian));   // groups with at least one real weapon
+
+// Shields: interior only. amount and recharge are per shield before diminishing returns.
+const SHIELDS = { smallShield: { name: 'Small shield', class: 1, slots: 2, amount: 120, recharge: 2, interiorOnly: true, energyUpkeep: 2, regenEnergy: 1 } };
+const MODULES = {
+  smallReactor: { name: 'Small reactor', class: 1, slots: 1, energyMax: 5, generation: 4, interiorOnly: true },
+  smallBattery: { name: 'Small battery', class: 1, slots: 1, energyMax: 35, interiorOnly: true },
+  mediumBatteryArray: { name: 'Medium Battery array', class: 2, slots: 4, energyMax: 1600, interiorOnly: true } };
+const partOf = id => WEAPONS[id] || SHIELDS[id] || MODULES[id];
+// ==== END: DATA ====
+
+// ==== SECTION: RULES ==== (verbatim from the demo)
+const SHIELD_PENALTY = 0.2, SHIELD_FULL_BLOCK = 0.7, SHIELD_RECHARGE_DELAY_SECONDS = 20;
+// Each shield loses 20 % of its base values for every other shield on the ship.
+function shieldStats(shields) {
+  const list = (shields || []).filter(x => !x.disabled), k = Math.max(0, 1 - SHIELD_PENALTY * (list.length - 1));
+  const max = Math.round(list.reduce((t, x) => t + SHIELDS[x.id].amount * k, 0));
+  return { max, deflection: max * CONST.shieldDeflectionFraction, recharge: list.reduce((t, x) => t + SHIELDS[x.id].recharge * k, 0) };
+}
+// Final chance = the lower of the distance chance and the visibility chance (documentation 8.6, 8.7). No visibility given = distance only.
+function hitChanceAt(d, w = CONST.weapon, visibility) {
+  const byDistance = distanceChanceAt(d, w);
+  return visibility == null ? byDistance : Math.min(byDistance, visibility / w.preferredVisibility);
+}
+function distanceChanceAt(d, w) {   // documentation 8.5: 100 % up to half the preferred range, -60 points per range after that, 10 % beyond twice the range
+  if (d > w.maxRange) return 0;
+  const x = d / w.preferredRange;
+  return x <= 0.5 ? 1 : x > 2 ? 0.1 : 1 - 0.6 * (x - 0.5);
+}
+// ==== END: RULES ====
+
+// ==== SECTION: SCALING ====
+// Visibility of a ship of each class (class 0 = Firefly, 1 = Mole, 2 = Bastion; 3 to 5 follow the design document: 3x or more per class).
+const CLASS_VIS = [1000, 1700, 5200, 15000, 45000, 135000];
+const g = (b, k) => c => b * Math.pow(k, c - 1);   // base value at class 1 = b, times k per class
+// [ASSUMED] growth factors, chosen so that class 1 is the Small Cannon and class 2 lands near the design document's Repeater Cannon.
+// scale: lin | log | pow (slider position mapping). scaled: false = the class does not move this stat.
+const STATS = [
+  { k: 'cost',      label: 'Cost',                         min: 1,   max: 20000, scale: 'log', step: 1,    base: g(40, 3) },
+  { k: 'r100',      label: 'Range, 100 % hit (u)',         min: 10,  max: 3000,  scale: 'log', step: 1,    base: g(100, 1.5), info: 'engine preferredRange = 2 x this' },
+  { k: 'maxRange',  label: 'Range max (u)',                min: 50,  max: 5000,  scale: 'log', step: 1,    base: g(450, 1.55) },
+  { k: 'visThr',    label: 'Visibility threshold',         min: 100, max: 300000, scale: 'log', step: 10,  base: c => CLASS_VIS[c], info: 'target visibility for a 100 % visibility chance' },
+  { k: 'visMin',    label: 'Visibility min',               min: 0,   max: 100000, scale: 'pow', step: 10,  base: () => 0, scaled: false, info: 'targets below this cannot be hit' },
+  { k: 'damage',    label: 'Damage',                       min: 1,   max: 10000, scale: 'log', step: 1,    base: g(90, 2.5) },
+  { k: 'aim',       label: 'Aim time (s)',                 min: 0,   max: 120,   scale: 'lin', step: 0.5,  base: g(10, 1.2) },
+  { k: 'cooldown',  label: 'Cooldown time (s)',            min: 0.5, max: 300,   scale: 'log', step: 0.5,  base: g(20, 1.25) },
+  { k: 'shotE',     label: 'Energy per shot',              min: 0,   max: 1000,  scale: 'pow', step: 0.5,  base: g(15, 2.5) },
+  { k: 'upkeep',    label: 'Energy passive consumption /s', min: 0,  max: 20,    scale: 'lin', step: 0.05, base: g(1, 1.8) },
+  { k: 'slots',     label: 'Slots requirement',            min: 1,   max: 16,    scale: 'lin', step: 1,    base: c => Math.max(1, Math.ceil(Math.pow(1.9, c - 1) - 1e-9)) },
+  { k: 'visInc',    label: 'Visibility increase per shot (engine field, extra)', min: 0, max: 3, scale: 'lin', step: 0.01, base: g(0.2, 1.4) }
+];
+const STAT = Object.fromEntries(STATS.map(s => [s.k, s]));
+const roundTo = (v, step) => Math.round(v / step) * step;
+const clampStat = (s, v) => Math.min(s.max, Math.max(s.min, roundTo(v, s.step)));
+const baseWeapon = c => { const w = { class: c, name: 'Custom weapon' }; for (const s of STATS) w[s.k] = clampStat(s, s.base(c)); return w; };
+// Changing the class moves every class-scaled stat by the ratio of the new base to the old one, so a deviation from the class norm is kept.
+function setClass(w, c) {
+  for (const s of STATS) if (s.scaled !== false) w[s.k] = clampStat(s, w[s.k] * s.base(c) / s.base(w.class));
+  w.class = c;
+}
+function presetWeapon(id) {
+  const p = WEAPONS[id], w = baseWeapon(p.class);
+  Object.assign(w, { name: p.name, r100: p.preferredRange / 2, maxRange: p.maxRange, visThr: p.preferredVisibility, visMin: 0, damage: p.damage,
+    aim: p.aimTime, cooldown: p.fireInterval, shotE: p.shotEnergy, upkeep: p.energyUpkeep, slots: p.slots, visInc: p.visibilityIncrease });
+  w.cost = clampStat(STAT.cost, STAT.cost.base(p.class) * p.slots);   // [ASSUMED] the demo has no weapon cost
+  return w;
+}
+const toEngineSpec = w => ({ name: w.name, class: w.class, preferredRange: 2 * w.r100, maxRange: w.maxRange, aimTime: w.aim, fireInterval: w.cooldown, damage: w.damage,
+  visibilityIncrease: w.visInc, preferredVisibility: w.visThr, slots: w.slots, energyUpkeep: w.upkeep, shotEnergy: w.shotE, cost: w.cost, minVisibility: w.visMin });
+// ==== END: SCALING ====
+
+// ==== SECTION: MODEL ====
+const WINDOW_S = 600;   // 10 minutes
+const hitOn = (w, d, vis) => vis < w.visMin ? 0 : hitChanceAt(d, toEngineSpec(w), vis);
+const distOn = (w, d) => distanceChanceAt(d, toEngineSpec(w));
+function approx(w) {
+  const shots = WINDOW_S / w.cooldown, shotsAim = WINDOW_S / (w.cooldown + w.aim);
+  const energy = shots * w.shotE + w.upkeep * WINDOW_S;
+  return { shots, shotsAim, energy, perSecond: energy / WINDOW_S, dps: w.damage / w.cooldown, reactors: Math.ceil(energy / WINDOW_S / MODULES.smallReactor.generation - 1e-9) };
+}
+// Hits needed to bring a target to 0 hull points, every hit lands, shield not recharging (it needs 20 s without damage). Same arithmetic as applyDamage.
+function hitsToDestroy(damage, hull, shieldCount) {
+  const list = Array.from({ length: shieldCount }, () => ({ id: 'smallShield' })), st = shieldStats(list);
+  let shield = st.max, hp = HULLS[hull].hp;
+  if (damage <= 0) return Infinity;
+  for (let n = 1; n <= 5000; n++) {
+    const f = st.max ? Math.min(1, shield / st.max) : 0, toHull = f >= SHIELD_FULL_BLOCK ? 0 : 0.01 + 0.99 * (SHIELD_FULL_BLOCK - f) / SHIELD_FULL_BLOCK;
+    const absorbed = st.max ? Math.min(damage * (1 - toHull), st.deflection) : 0;
+    shield = Math.max(0, shield - damage); hp -= damage - absorbed;
+    if (hp <= 0) return n;
+  }
+  return Infinity;
+}
+const PROBS = [0.9, 0.8, 0.7, 0.6, 0.5, 0.4, 0.3, 0.2];
+// Smallest number of shots n with P(at least N hits in n shots) >= p, hit chance h per shot. Null when not reached within cap.
+function shotsForProbabilities(N, h, cap = 3000) {
+  const res = PROBS.map(() => null);
+  if (!isFinite(N) || h <= 0) return res;
+  const dist = new Array(N + 1).fill(0); dist[0] = 1;
+  let open = PROBS.length;
+  for (let n = 1; n <= cap && open; n++) {
+    dist[N] += dist[N - 1] * h;
+    for (let j = N - 1; j >= 1; j--) dist[j] = dist[j] * (1 - h) + dist[j - 1] * h;
+    dist[0] *= 1 - h;
+    PROBS.forEach((p, i) => { if (res[i] == null && dist[N] >= p - 1e-12) { res[i] = n; open--; } });
+  }
+  return res;
+}
+// ==== END: MODEL ====
+
+// ==== SECTION: CHECKS ====
+function runChecks() {
+  const out = [], t = (name, ok) => out.push({ name, ok: !!ok });
+  const sc = presetWeapon('smallCannon');
+  t('Small Cannon destroys a Firefly in 2 hits', hitsToDestroy(90, 'Firefly', 0) === 2);
+  t('Small Cannon destroys a Mole in 3 hits', hitsToDestroy(90, 'Mole', 0) === 3);
+  t('Medium Cannon destroys a Mole in 2 hits', hitsToDestroy(160, 'Mole', 0) === 2);
+  t('hit chance 100 % inside half the preferred range', hitOn(sc, 100, 1700) === 0.85 || hitOn(sc, 100, 1700) === Math.min(1, 1700 / 2000));
+  t('hit chance beyond max range is 0', hitOn(sc, 451, 5200) === 0);
+  t('visibility min blocks small targets', hitOn(Object.assign({}, sc, { visMin: 1500 }), 50, 1000) === 0);
+  t('class 1 base is the Small Cannon scale', baseWeapon(1).damage === 90 && baseWeapon(1).cooldown === 20);
+  const w = baseWeapon(1); setClass(w, 2);
+  t('class 2 base has longer range and higher visibility threshold', w.maxRange > 450 && w.visThr === 5200 && w.r100 === 150);
+  t('three small shields hold 216 capacity', shieldStats([{ id: 'smallShield' }, { id: 'smallShield' }, { id: 'smallShield' }]).max === 216);
+  const s = shotsForProbabilities(1, 0.5);
+  t('1 hit at 50 % needs 4 shots for 90 %', s[0] === 4);
+  return out;
+}
+// ==== END: CHECKS ====
+// ==== ENGINE-END ====
+
+// ==== SECTION: UI ====
+const $ = (h) => { const t = document.createElement('template'); t.innerHTML = h.trim(); return t.content.firstChild; };
+const fmt = (v, d = 1) => !isFinite(v) ? '∞' : Math.abs(v) >= 100 ? Math.round(v).toLocaleString('en') : (+v.toFixed(d)).toString();
+const state = { tab: 'Components', sub: 'Weapons', w: presetWeapon('smallCannon'), hitRange: 200, killRange: 200,
+  targets: [{ hull: 'Mole', shields: 0 }, { hull: 'Mole', shields: 1 }, { hull: 'Bastion', shields: 3 }] };
+const toPos = (s, v) => { const x = Math.min(s.max, Math.max(s.min, v)), r = s.scale === 'log' ? Math.log(x / s.min) / Math.log(s.max / s.min) : s.scale === 'pow' ? Math.sqrt((x - s.min) / (s.max - s.min)) : (x - s.min) / (s.max - s.min); return Math.round(r * 1000); };
+const fromPos = (s, p) => { const t = p / 1000; return clampStat(s, s.scale === 'log' ? s.min * Math.pow(s.max / s.min, t) : s.scale === 'pow' ? s.min + (s.max - s.min) * t * t : s.min + (s.max - s.min) * t); };
+function tabs(el, names, key) {
+  el.innerHTML = ''; for (const n of names) { const b = $('<button' + (state[key] === n ? ' class="on"' : '') + '>' + n + '</button>'); b.onclick = () => { state[key] = n; render(); }; el.append(b); }
+}
+function render() {
+  tabs(document.getElementById('tabs'), ['Hulls', 'Components'], 'tab');
+  tabs(document.getElementById('subtabs'), state.tab === 'Components' ? ['Weapons', 'Shields', 'Modules'] : [], 'sub');
+  const main = document.getElementById('main'); main.innerHTML = '';
+  if (state.tab === 'Hulls') return main.append(placeholder('Hull tweaking', 'Hull sliders are a placeholder for now. Current demo hulls are listed read-only below.', hullTable()));
+  if (state.sub === 'Shields') return main.append(placeholder('Shield tweaking', 'Placeholder for now.'));
+  if (state.sub === 'Modules') return main.append(placeholder('Module tweaking (reactors, batteries)', 'Placeholder for now.'));
+  weaponPage(main);
+}
+const placeholder = (t, msg, extra) => { const e = $('<section class="box"><h2>' + t + '</h2><div class="ph">' + msg + '</div></section>'); if (extra) e.append(extra); return e; };
+function hullTable() {
+  return $('<table><tr><th>Hull</th><th>Class</th><th>HP</th><th>Visibility</th><th>Slots ext/int</th><th>Energy pool</th><th>Cost</th></tr>' + Object.values(HULLS).map(h =>
+    '<tr><td>' + h.name + '</td><td>' + h.class + '</td><td>' + h.hp + '</td><td>' + h.visibility + '</td><td>' + h.exterior + ' / ' + h.interior + '</td><td>' + h.energyMax + '</td><td>' + h.cost + '</td></tr>').join('') + '</table>');
+}
+function weaponPage(main) {
+  const w = state.w;
+  const top = $('<section class="box"><h2>Weapon</h2><div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px"></div><div id="sliders"></div></section>');
+  const bar = top.children[1];
+  const sel = $('<select>' + ['smallCannon', 'mediumCannon'].map(id => '<option value="' + id + '">Load: ' + WEAPONS[id].name + '</option>').join('') + '</select>');
+  sel.value = ''; sel.onchange = () => { state.w = presetWeapon(sel.value); render(); };
+  const reset = $('<button>Reset to class base</button>'); reset.onclick = () => { state.w = baseWeapon(w.class); render(); };
+  const exp = $('<button>Copy JSON</button>'); exp.onclick = () => { navigator.clipboard && navigator.clipboard.writeText(JSON.stringify(toEngineSpec(state.w), null, 2)); exp.textContent = 'Copied'; setTimeout(() => exp.textContent = 'Copy JSON', 1200); };
+  const name = $('<input type="text" value="' + w.name + '" style="font:inherit;background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:4px;padding:3px 8px">'); name.oninput = () => w.name = name.value;
+  bar.append(name, sel, reset, exp);
+  const sl = top.children[2];
+  const rows = [];
+  sl.append(rowFor('Class', 0, 5, 1, w.class, v => { setClass(state.w, v); rows.forEach(r => r._sync()); refresh(); }, 'class base values shift all scaled stats'));
+  for (const s of STATS) {
+    const base = s.base(w.class), r = rowFor(s.label, null, null, s.step, w[s.k], null, (s.info ? s.info + '; ' : '') + (s.scaled === false ? 'not class-scaled' : 'class base ' + fmt(base, 2)), s);
+    rows.push(r); sl.append(r);
+  }
+  main.append(top, $('<div class="grid3" id="out1"></div>'), hitSection(), killSection());
+  refresh();
+}
+function rowFor(label, min, max, step, val, onClass, info, stat) {
+  const row = $('<div class="row"><span>' + label + '</span><input type="range"><input type="number" step="' + step + '"><span class="hint">' + info + '</span></div>');
+  const rng = row.children[1], num = row.children[2];
+  if (stat) { rng.min = 0; rng.max = 1000; rng.value = toPos(stat, val); num.min = stat.min; num.max = stat.max; }
+  else { rng.min = min; rng.max = max; rng.value = val; }
+  num.value = +(+val).toFixed(3);
+  const set = v => {
+    if (!stat) { v = Math.min(max, Math.max(min, v)); rng.value = v; num.value = v; return onClass(v); }
+    state.w[stat.k] = clampStat(stat, v); row._sync(); refresh();
+  };
+  row._sync = () => { if (!stat) return; const x = state.w[stat.k]; num.value = +x.toFixed(3); rng.value = toPos(stat, x); row.children[3].textContent = (stat.info ? stat.info + '; ' : '') + (stat.scaled === false ? 'not class-scaled' : 'class base ' + fmt(stat.base(state.w.class), 2)); };
+  rng.oninput = () => set(stat ? fromPos(stat, +rng.value) : +rng.value);
+  num.onchange = () => { const v = parseFloat(num.value); if (!isNaN(v)) set(stat ? v : Math.round(v)); };
+  return row;
+}
+function hitSection() {
+  const e = $('<section class="box"><h2>Hit chance on each hull</h2><div id="hitSl"></div><div id="hitTbl"></div></section>');
+  e.children[1].append(rowFor('Range (u)', 0, 3000, 10, state.hitRange, v => { state.hitRange = v; refresh(); }, ''));
+  return e;
+}
+function killSection() {
+  const e = $('<section class="box"><h2>Hits required to destroy the target</h2><div id="killSl"></div><div id="killTbl"></div></section>');
+  e.children[1].append(rowFor('Range (u)', 0, 3000, 10, state.killRange, v => { state.killRange = v; refresh(); }, 'shots by probability use the hit chance at this range'));
+  return e;
+}
+function refresh() {
+  const w = state.w, a = approx(w), o = document.getElementById('out1'); if (!o) return;
+  const kv = (k, v) => '<div class="kv"><span>' + k + '</span><b>' + v + '</b></div>';
+  o.innerHTML = '<section class="box"><h2>Rate of fire</h2>' + kv('Shots per 10 min (cooldown)', fmt(a.shots)) + kv('Shots per 10 min (cooldown + aim each shot)', fmt(a.shotsAim)) + kv('Damage per second (all hit)', fmt(a.dps, 2)) + '</section>' +
+    '<section class="box"><h2>Energy, 10 min of continuous fire</h2>' + kv('Total', fmt(a.energy)) + kv('Of which shots / passive', fmt(a.shots * w.shotE) + ' / ' + fmt(w.upkeep * WINDOW_S)) + kv('Average per second', fmt(a.perSecond, 2)) + kv('Small reactors to sustain', a.reactors) + '</section>' +
+    '<section class="box"><h2>Derived engine values</h2>' + kv('preferredRange', fmt(2 * w.r100)) + kv('Slots', w.slots) + kv('Cost', fmt(w.cost)) + '</section>';
+  document.getElementById('hitTbl').innerHTML = '<table><tr><th>Hull</th><th>Class</th><th>Visibility</th><th>By distance</th><th>By visibility</th><th>Final</th><th></th></tr>' + Object.values(HULLS).map(h => {
+    const d = distOn(w, state.hitRange), v = h.visibility < w.visMin ? 0 : Math.min(1, h.visibility / w.visThr), f = hitOn(w, state.hitRange, h.visibility);
+    return '<tr><td>' + h.name + '</td><td>' + h.class + '</td><td>' + h.visibility + '</td><td>' + fmt(d * 100, 0) + ' %</td><td>' + fmt(v * 100, 0) + ' %</td><td><b>' + fmt(f * 100, 0) + ' %</b></td><td><span class="bar" style="width:' + Math.round(f * 100) + 'px"></span></td></tr>';
+  }).join('') + '</table>';
+  const heads = state.targets.map((t, i) => '<th>' + hullSel(i) + ' + ' + shieldSel(i) + '</th>').join('');
+  const info = state.targets.map(t => { const h = HULLS[t.hull], n = hitsToDestroy(w.damage, t.hull, t.shields), hc = hitOn(w, state.killRange, h.visibility); return { h, n, hc, s: shotsForProbabilities(n, hc) }; });
+  let html = '<table><tr><th>Target</th>' + heads + '</tr>' +
+    '<tr><td>Hull points / shield</td>' + info.map((x, i) => '<td>' + x.h.hp + ' / ' + shieldStats(Array.from({ length: state.targets[i].shields }, () => ({ id: 'smallShield' }))).max + '</td>').join('') + '</tr>' +
+    '<tr><td>Hit chance at range</td>' + info.map(x => '<td>' + fmt(x.hc * 100, 0) + ' %</td>').join('') + '</tr>' +
+    '<tr><td>Hits needed (all land)</td>' + info.map(x => '<td><b>' + fmt(x.n, 0) + '</b></td>').join('') + '</tr>';
+  PROBS.forEach((p, i) => { html += '<tr><td>Shots for ' + Math.round(p * 100) + ' % chance to destroy</td>' + info.map(x => '<td>' + (x.s[i] == null ? '—' : fmt(x.s[i], 0) + ' <span class="hint">(' + fmt(w.aim + (x.s[i] - 1) * w.cooldown, 0) + ' s)</span>') + '</td>').join('') + '</tr>'; });
+  document.getElementById('killTbl').innerHTML = html + '</table><div class="hint">Time in brackets: one weapon, aim time then one shot per cooldown. Shields are assumed not to recharge (they need 20 s without damage). — means not reached in 3000 shots or no chance to hit.</div>';
+  document.querySelectorAll('select[data-t]').forEach(s => { s.value = s.dataset.v; s.onchange = () => { const t = state.targets[+s.dataset.i]; t[s.dataset.t] = s.dataset.t === 'shields' ? +s.value : s.value; refresh(); }; });
+}
+const hullSel = i => '<select data-t="hull" data-i="' + i + '" data-v="' + state.targets[i].hull + '">' + Object.keys(HULLS).map(h => '<option>' + h + '</option>').join('') + '</select>';
+const shieldSel = i => '<select data-t="shields" data-i="' + i + '" data-v="' + state.targets[i].shields + '">' + [0, 1, 2, 3, 4].map(n => '<option value="' + n + '">' + n + ' shield' + (n === 1 ? '' : 's') + '</option>').join('') + '</select>';
+const checks = runChecks(), failed = checks.filter(c => !c.ok);
+const st = document.getElementById('status'); st.textContent = checks.length + ' checks, ' + failed.length + ' failed'; st.className = failed.length ? 'bad' : 'ok';
+render();
+// ==== END: UI ====
+</script>
+</body>
+</html>

@@ -1,53 +1,4 @@
 <!DOCTYPE html>
-<!--
-CLAUDE WORKING MAP. Keep this accurate and short. No line numbers here: they go stale, markers do not.
-MANDATORY, no need for the user to ask: any edit that adds, removes, renames or resizes a SECTION or PART, or changes what a
-section is for, must update LAYOUT and WHICH PARTS FOR WHICH TASK below in that same edit. Before finishing every task that
-touched this file, run the map check in step 6 and fix whatever it reports. Mention the map update in the reply to the user.
-This is ONE file of about 390 KB (roughly 100k tokens). Never read it whole.
-
-HOW TO WORK WITH IT
-1. Outline of every section and part:   grep -n '^// ==== ' FILE
-2. Read only what the task needs:       sed -n 'START,ENDp' FILE   (START and END come from the outline)
-3. Find a symbol:                       grep -n 'symbolName' FILE | cut -c1-160   (some lines are 500+ chars: always cut)
-4. Change with small exact-match edits. Do not rewrite sections or reformat untouched code.
-5. Run the engine checks after ANY change to the engine; they run in Node with no browser:
-   (sed -n '/^\/\/ ==== ENGINE-START/,/^\/\/ ==== ENGINE-END/p' FILE; echo 'const r=runChecks();console.log(r.length+" checks, "+r.filter(x=>!x.ok).length+" failed")') | node
-   Baseline when this map was written: 75 checks, 0 failed. The ENGINE block never touches the DOM; keep it that way.
-6. Map check, prints nothing when the map is complete (every SECTION must be named in LAYOUT):
-   for s in $(grep -o '^// ==== SECTION: [A-Z]*' FILE | awk '{print $4}'); do sed -n '1,/^<head>/p' FILE | grep -qw "$s" || echo "MAP MISSING $s"; done
-   If you removed a section, also delete its line from LAYOUT by hand; the check cannot see that.
-
-LAYOUT (sizes in KB, rounded)
-  CSS 18 and HTML body 10      layout, panels, legend, dialog markup
-  DATA 61                      numbers, rules of craft, GOALS, TASKS, ROLES, supply and power goals
-  RNG, GEOM 3                  seeded random stream, map maths
-  FACTORS 34                   SETS and INPUTS registries, INPUT_INFO texts, FACTOR_KINDS, evaluate()
-  PLAN 11                      how a chosen task becomes an order (ACTIONS, planMove..., planAttack...)
-  ENGINE 24                    snapshot, evaluateTask, thinkCycle (the decision core)
-  TASKS 6, SIM 10              task lifecycle, movement, weapons, converters, stepTick
-  FIXTURES 54                  scenarios and the self-check suite (runChecks). Test code: skip it unless behaviour changes
-  VIEWMODEL 14                 turns a decision trace into rows and text for the inspector
-  CONTROLS 3, CONSTRUCTOR 15   pure helpers behind the top bar; validator and JSON import/export
-  UI 125                       everything with a DOM; split into PART markers, read just one
-
-WHICH PARTS FOR WHICH TASK
-  tune numbers or balance      DATA/parameters
-  new or changed AI behaviour  DATA/GOALS, TASKS, ROLES, then FACTORS (INPUTS, FACTOR_KINDS), then a check in FIXTURES
-  combat, energy, power rules  DATA/craft rules, SIM, TASKS
-  inspector or popup wording   VIEWMODEL, then the matching UI/ part
-  map drawing                  UI/map canvas, UI/render loop, CSS
-  custom roles editor          CONSTRUCTOR (validator) and UI/constructor tab
-
-ADDING AND REMOVING CODE (this file changes often)
-  Add: put it in the matching section or PART. Definitions in DATA only name kinds that live in code registries
-       (SETS, INPUTS, FACTOR_KINDS, ACTIONS, CANCELS); an unknown name is an error. Add a check in FIXTURES for new behaviour.
-  Remove: delete the code completely, with its registry entries, INPUT_INFO text, checks in FIXTURES, UI controls, legend lines,
-       tooltips and CSS. Leave no commented-out code and no compatibility shims. Then run the checks.
-  New section or PART: add a marker line in the same format and update the LAYOUT list above in the same edit.
-  The HARD RULES block (DATA/TASKS) must not be broken or worked around unless the user explicitly asks.
-  The "step N" labels in comments are historic build-order names. Do not add new ones; describe the thing instead.
--->
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -458,6 +409,7 @@ const MARKER_TYPES = {
   supplyZone:     { name: 'Supply zone', implemented: true },
   supplyArrived:  { name: 'Arrived supply zone', implemented: true },
   supplyHome:     { name: 'Home (Supply mission)', implemented: true },
+  supplyDelivered:{ name: 'Supply delivered', implemented: true },   // put by the Supply: Delivery craft when it starts to return home, where the delivery happened; value = energy recharged in allies during the mission; scores negatively for new supply zone points
   scoutedEnemy:   { name: 'Scouted: enemy', implemented: false },
   rally:          { name: 'Rally', implemented: false },
   requestingHelp: { name: 'Requesting help', implemented: false }
@@ -659,9 +611,13 @@ const ROLES = {
 // ---- Supply roles: PLACEHOLDERS. The two supply goals have no tasks yet and one -100 factor, so they are never eligible and never win;
 // until their logic is written a Supply craft only preserves itself and manages its power. Evaluation radius is 2750; [ASSUMED] authority is the default of a new role.
 // placeholder: true lets the library validator accept a goal without tasks (and without a positive factor). Replace the goal's factors and tasks to implement it.
+// Reduction for a recent Supply delivered marker: used by the Mark supply zone points and by the Supply: Marking cluster scores.
+const DELIVERED_HERE = -35, DELIVERED_NEAR = [[1, -35], [400, 0]];
 const NOT_IMPLEMENTED = { id: 'notImplemented', label: 'Placeholder: logic not implemented yet', kind: 'flat', input: 'always', value: -100 };
 GOALS.supplyMarking = { id: 'supplyMarking', name: 'Supply: Marking', category: 'maintenance', tasks: ['energyDeliveryMark'], factors: [
   { id: 'alliesNeed', label: 'Allies need charging', kind: 'curveOf', input: 'craft.allyNeed', points: [[0, 0], [1, 60]] },
+  { id: 'recentDelivery', label: 'Supply recently delivered at the cluster', kind: 'flat', input: 'craft.allyInDeliveredZone', value: DELIVERED_HERE },   // same reduction as the Mark supply zone points (see energyDeliveryMark)
+  { id: 'nearDelivery', label: 'Supply recently delivered close to the cluster', kind: 'curveOf', input: 'craft.allyDeliveredBorderDistance', points: DELIVERED_NEAR.map(q => q.slice()) },
   { id: 'energyReserve', label: 'Energy reserve', kind: 'curveOf', input: 'craft.energyFraction', points: [[0.5, -70], [1, 10]] } ] };   // +10 at 100 % energy, -70 at 50 % and below
 // Supply: Restock: a Supply craft that is running low goes looking for a Power draw area.
 GOALS.supplyRestock = { id: 'supplyRestock', name: 'Supply: Restock', category: 'maintenance', tasks: ['seekRecharging', 'restockChargeUp'], factors: [
@@ -816,7 +772,9 @@ TASKS.energyDeliveryMark = { id: 'energyDeliveryMark', name: 'Mark supply zone (
   action: { type: 'placeSupplyZone', samples: { input: 'craft.intelligence' }, radius: 'role', around: { ally: 'needAlly', radius: 500 }, pointFactors: [
     { id: 'enemies', label: 'Distance to enemies', kind: 'valueFrom', input: 'point.enemyPressure', scale: -40 },
     { id: 'ally', label: 'Distance to ally in need', kind: 'curveOf', input: 'point.needAllyDistance', points: [[0, 50], [500, -20]] },
-    { id: 'safe', label: 'Close to safe zone', kind: 'curveOf', input: 'point.safeZoneDistance', points: [[0, 25], [300, 0]] } ] } };
+    { id: 'safe', label: 'Close to safe zone', kind: 'curveOf', input: 'point.safeZoneDistance', points: [[0, 25], [300, 0]] },
+    { id: 'recentDelivery', label: 'Supply recently delivered here', kind: 'flat', input: 'point.inDeliveredZone', value: DELIVERED_HERE },
+    { id: 'nearDelivery', label: 'Supply recently delivered close by', kind: 'curveOf', input: 'point.deliveredBorderDistance', points: DELIVERED_NEAR.map(q => q.slice()) } ] } };   // together with the 300 u marker: points within 700 u of a recent delivery score less
 const authorityOf = craft => (craft.authority != null ? craft.authority : ROLES[craft.role].authority != null ? ROLES[craft.role].authority : 1);
 // Every role preserves itself and manages its power, whether or not its goal list says so.
 const ALWAYS_GOALS = ['selfPreserve', 'powerManagement'];
@@ -920,14 +878,36 @@ const powerOnUseful = c => !!c.craft.partsToSwitchOn && c.enemies.length > 0 && 
 const nearestPowerSource = c => c.markers.filter(m => POWER_SOURCE_TYPES.includes(m.type) && Math.abs(dist(c.craft.pos, m.pos) - 0.8 * m.range) <= c.radius)
   .sort((a, b) => (dist(c.craft.pos, a.pos) - a.range) - (dist(c.craft.pos, b.pos) - b.range))[0] || null;
 // The ally whose surroundings (own preferred range) miss the most energy, as a share of 80 % of this craft's maximum.
-const neediestAlly = (world, craft) => {
+// Every ally in the radius is tried as a cluster centre; its cluster is the allies within the craft's preferredRange of it (the centre itself included).
+// Each cluster is scored: the "Allies need charging" curve of its missing energy, plus the same reduction a Supply delivered marker gives a new supply zone point
+// (inside a marker, or within 400 u of its border; DELIVERED_HERE / DELIVERED_NEAR), measured from the cluster centre.
+// The cluster with the best score wins; a tie goes to the one missing more energy, then to the first. The whole list is kept so the Goals panel can show it.
+const deliveredReduction = (markers, pos) => {
+  const zones = markers.filter(m => m.type === 'supplyDelivered'), gaps = zones.map(m => dist(pos, m.pos) - m.range);
+  const inside = gaps.some(g => g <= 0), border = zones.length && !inside ? Math.min(...gaps) : null;
+  const here = inside ? DELIVERED_HERE : 0, near = border != null ? curve(DELIVERED_NEAR, border) : 0;
+  return { inside, border, here, near, total: here + near };
+};
+const allyClusters = (world, craft) => {
   const allies = world.crafts.filter(a => a.id !== craft.id && a.side === craft.side && dist(craft.pos, a.pos) <= radiusOf(craft));
+  const denom = 0.8 * energyMaxOf(craft), needPts = GOALS.supplyMarking.factors.find(f => f.id === 'alliesNeed').points, known = knownMarkers(world, craft, radiusOf(craft));
   let best = null;
-  for (const a of allies) {
-    const missing = allies.filter(b => dist(a.pos, b.pos) <= craft.preferredRange).reduce((n, b) => n + Math.max(0, energyMaxOf(b) - b.energy), 0);
-    if (missing > 0 && (!best || missing > best.missing)) best = { id: a.id, pos: a.pos.slice(), missing };
-  }
-  return best && Object.assign(best, { ratio: best.missing / (0.8 * energyMaxOf(craft)) });
+  const list = allies.map(a => {
+    const members = allies.filter(b => dist(a.pos, b.pos) <= craft.preferredRange)
+      .map(b => ({ id: b.id, dist: dist(a.pos, b.pos), energy: b.energy, max: energyMaxOf(b), missing: Math.max(0, energyMaxOf(b) - b.energy) }));
+    const missing = members.reduce((n, m) => n + m.missing, 0);
+    const ratio = missing / denom, red = deliveredReduction(known, a.pos), need = curve(needPts, ratio);
+    const cl = { id: a.id, pos: a.pos.slice(), missing, ratio, range: craft.preferredRange, denom, members, chosen: false,
+      delivered: red, needValue: need, score: need + red.total };
+    if (missing > 0 && (!best || cl.score > best.score + 1e-9 || (Math.abs(cl.score - best.score) <= 1e-9 && missing > best.missing))) best = cl;
+    return cl;
+  });
+  if (best) best.chosen = true;
+  return list;
+};
+const neediestAlly = (world, craft, clusters) => {
+  const b = (clusters || allyClusters(world, craft)).find(c => c.chosen);
+  return b ? { id: b.id, pos: b.pos.slice(), missing: b.missing, ratio: b.ratio, delivered: b.delivered } : null;
 };
 const INPUTS = {
   'craft.hasSupplyZone':    { type: 'bool',   read: c => c.craft.hasSupplyZone },
@@ -938,9 +918,13 @@ const INPUTS = {
   'craft.awayFromSupply': { type: 'bool', read: c => !!(!!c.craft.supplyPoint && dist(c.craft.pos, c.craft.supplyPoint) >= 1) },
   'craft.allyNeed':         { type: 'number', read: c => (c.craft.needAlly ? c.craft.needAlly.ratio : 0) },
   'point.enemyPressure':    { type: 'number', read: c => c.enemies.reduce((n, e) => n + Math.min(1, Math.max(0, (600 - dist(c.point, e.pos)) / 425)), 0) },
+  'craft.allyInDeliveredZone': { type: 'bool', read: c => !!(c.craft.needAlly && c.craft.needAlly.delivered.inside) },
+  'craft.allyDeliveredBorderDistance': { type: 'number', read: c => (c.craft.needAlly ? c.craft.needAlly.delivered.border : null) },   // null inside a marker or without one
   'point.needAllyDistance': { type: 'number', read: c => (c.craft.needAlly ? dist(c.point, c.craft.needAlly.pos) : null) },
   'point.powerDrawDistance': { type: 'number', read: c => { const l = c.markers.filter(m => m.type === 'powerDraw'); return l.length ? Math.min(...l.map(m => dist(c.point, m.pos))) : null; } },   // null without a Power draw marker
   'point.inPowerDrawZone':   { type: 'bool',   read: c => c.markers.some(m => m.type === 'powerDraw' && dist(c.point, m.pos) <= m.range) },
+  'point.deliveredBorderDistance': { type: 'number', read: c => { const l = c.markers.filter(m => m.type === 'supplyDelivered').map(m => dist(c.point, m.pos) - m.range); return l.length && Math.min(...l) > 0 ? Math.min(...l) : null; } },   // distance to the border of the closest Supply delivered marker; no reading inside a marker (the flat factor covers that) or without one
+  'point.inDeliveredZone': { type: 'bool', read: c => c.markers.some(m => m.type === 'supplyDelivered' && dist(c.point, m.pos) <= m.range) },
   'point.safeZoneDistance': { type: 'number', read: c => Math.min(300, ...c.markers.filter(m => m.type === 'scoutedSafe').map(m => Math.max(0, dist(c.point, m.pos) - m.range))) },
   'craft.powerSourceRange': { type: 'number', read: c => { const m = nearestPowerSource(c); return m ? Math.max(0, dist(c.craft.pos, m.pos) - m.range) / (c.craft.speed * 80) : null; } },
   'craft.hasOtherMove':     { type: 'bool',   read: c => !!c.craft.otherMove },
@@ -1106,11 +1090,15 @@ const INPUT_INFO = {
   'craft.hasArrivedZone': ['an arrived supply marker of this craft is on the map', c => (c.craft.hasArrivedZone) ? 'yes' : 'no'],
   'craft.inArrivedZone': ['inside its own arrived supply zone', c => (c.craft.inArrivedZone) ? 'yes' : 'no'],
   'craft.awayFromSupply': ['has a supply marker and is not at its centre', c => (!!c.craft.supplyPoint && dist(c.craft.pos, c.craft.supplyPoint) >= 1) ? 'yes' : 'no'],
-  'craft.allyNeed': ['energy missing around the neediest ally, as a share of 80 % of own maximum', c => c.craft.needAlly ? c.craft.needAlly.id + ': ' + fx(c.craft.needAlly.missing) : 'no ally needs energy'],
+  'craft.allyNeed': ['energy missing in the chosen ally cluster (a centre ally plus every ally within its range), as a share of 80 % of own maximum', c => c.craft.needAlly ? 'cluster around ' + c.craft.needAlly.id + ': ' + fx(c.craft.needAlly.missing) + ' missing in total (the centre itself may be full)' : 'no ally needs energy'],
   'point.enemyPressure': ['enemies near the point (each 0 at 600 u, 1 at 175 u)', c => 'summed over enemies'],
   'point.powerDrawDistance': ['distance from the point to the centre of the closest Power draw marker', c => c.markers.some(m => m.type === 'powerDraw') ? 'nearest of ' + c.markers.filter(m => m.type === 'powerDraw').length + ' marker(s)' : 'no Power draw marker'],
   'point.inPowerDrawZone': ['the point lies inside a Power draw marker area', c => c.markers.some(m => m.type === 'powerDraw') ? 'checked against ' + c.markers.filter(m => m.type === 'powerDraw').length + ' marker(s)' : 'no Power draw marker'],
+  'craft.allyInDeliveredZone': ['the centre of the chosen ally cluster lies inside a Supply delivered marker area', c => c.craft.needAlly ? 'cluster around ' + c.craft.needAlly.id : 'no ally needs energy'],
+  'craft.allyDeliveredBorderDistance': ['distance from the centre of the chosen ally cluster (outside every Supply delivered marker) to the border of the closest one', c => c.craft.needAlly ? 'cluster around ' + c.craft.needAlly.id : 'no ally needs energy'],
   'point.needAllyDistance': ['distance from the point to the ally in need', c => c.craft.needAlly ? c.craft.needAlly.id : 'none'],
+  'point.deliveredBorderDistance': ['distance from a point outside every Supply delivered marker to the border of the closest one', c => c.markers.some(m => m.type === 'supplyDelivered') ? 'nearest of ' + c.markers.filter(m => m.type === 'supplyDelivered').length + ' marker(s)' : 'no Supply delivered marker'],
+  'point.inDeliveredZone': ['the point lies inside a Supply delivered marker area (supply was recently delivered there)', c => c.markers.some(m => m.type === 'supplyDelivered') ? 'checked against ' + c.markers.filter(m => m.type === 'supplyDelivered').length + ' marker(s)' : 'no Supply delivered marker'],
   'point.safeZoneDistance': ['distance from the point to the nearest safe zone border', c => 'capped at 300 u'],
   'craft.depleting': ['energy balance is not positive', c => 'generation minus use ' + fx(c.craft.netEnergy) + '/s'],
   'craft.generation': ['total energy generated per second by the craft\'s reactors', c => 'total generation ' + fx(c.craft.generation) + '/s'],
@@ -1420,6 +1408,7 @@ function buildSnapshot(craft, world) {
   });
   const enemies = near.filter(o => o.side !== craft.side), allies = near.filter(o => o.side === craft.side);
   const lists = Object.keys(craft.tasks).map(k => craft.tasks[k]);
+  const NC = allyClusters(world, craft);   // all evaluated ally clusters; needAlly is the chosen one
   const view = { id: craft.id, pos: craft.pos, intelligence: craft.intelligence, preferredRange: craft.preferredRange, standoffRange: standoffOf(craft), taskRange: preferredRangeOf(craft),
     preferenceForDanger: craft.preferenceForDanger, opportunism: craft.opportunism, inAsteroidField: craft.inAsteroidField,
     hasMovementOrder: craft.tasks.hull.length > 0, hpFraction: craft.hp / HULLS[craft.hull].hp,
@@ -1429,7 +1418,7 @@ function buildSnapshot(craft, world) {
     partsToSwitchOn: !world.noEnergy && powerComponentsOf(craft).some(p => p.disabled && !p.busy),
     powerComponents: powerComponentsOf(craft).map(p => ({ id: p.id, kind: p.kind, converter: p.kind === 'weapon' && isCivilian(p.part), name: p.name, energyUpkeep: p.energyUpkeep, disabled: p.disabled, busy: p.busy })),
     hasAttackOrder: Object.keys(craft.tasks).some(k => k.indexOf('weaponGroup') === 0 && craft.tasks[k].length > 0 && !craft.groups.some(g => 'weaponGroup:' + g.id === k && !combatGroups(craft).includes(g))),   // orders of civilian devices are not attack orders
-    generation: modulesSum(craft, 'generation'), speed: HULLS[craft.hull].speed, inPowerArea: (world.markers || []).some(m => POWER_SOURCE_TYPES.includes(m.type) && m.side === craft.side && world.tick < m.deadlineTick && dist(craft.pos, m.pos) <= m.range), needAlly: neediestAlly(world, craft), supplyPoint: (ownMarker(world, craft, 'supplyZone') || {}).pos, homePoint: (ownMarker(world, craft, 'supplyHome') || {}).pos, hasArrivedZone: !!ownMarker(world, craft, 'supplyArrived'), inArrivedZone: (m => !!m && dist(craft.pos, m.pos) <= m.range)(ownMarker(world, craft, 'supplyArrived')),  hasSupplyZone: (world.markers || []).some(m => m.type === 'supplyZone' && world.tick < m.deadlineTick && m.assignees.includes(craft.id)), gettingCharged: fedByGenerator(world, craft, true), chargingUp: getList(craft, 'hull').some(t => CHARGE_UP_TASKS.includes(t.taskId)), otherMove: getList(craft, 'hull').some(t => t.taskId !== 'drawEnergy'), netEnergy: modulesSum(craft, 'generation') - energyUse(world, craft),
+    generation: modulesSum(craft, 'generation'), speed: HULLS[craft.hull].speed, inPowerArea: (world.markers || []).some(m => POWER_SOURCE_TYPES.includes(m.type) && m.side === craft.side && world.tick < m.deadlineTick && dist(craft.pos, m.pos) <= m.range), needClusters: NC, needAlly: neediestAlly(world, craft, NC), supplyPoint: (ownMarker(world, craft, 'supplyZone') || {}).pos, homePoint: (ownMarker(world, craft, 'supplyHome') || {}).pos, hasArrivedZone: !!ownMarker(world, craft, 'supplyArrived'), inArrivedZone: (m => !!m && dist(craft.pos, m.pos) <= m.range)(ownMarker(world, craft, 'supplyArrived')),  hasSupplyZone: (world.markers || []).some(m => m.type === 'supplyZone' && world.tick < m.deadlineTick && m.assignees.includes(craft.id)), gettingCharged: fedByGenerator(world, craft, true), chargingUp: getList(craft, 'hull').some(t => CHARGE_UP_TASKS.includes(t.taskId)), otherMove: getList(craft, 'hull').some(t => t.taskId !== 'drawEnergy'), netEnergy: modulesSum(craft, 'generation') - energyUse(world, craft),
     secondsSinceMarker: craft.lastMarkerTick == null ? null : (world.tick - craft.lastMarkerTick) * CONST.tickSeconds,
     authority: authorityOf(craft),
     destination: craft.tasks.hull.reduce((p, t) => (t.payload && t.payload.point) || p, null),
@@ -1526,6 +1515,15 @@ function evaluateTask(craft, def, ctx, world, group, onTie) {
 
 // One thinking cycle (spec section 7). Mutates craft.tasks on placement; returns the DecisionTrace.
 // Draw order: goal tie, then per task: sampling draws and the draw for a tie of best points or candidates, then the task tie.
+// Goals that list their evaluated ship clusters in the Goals panel (Supply: Marking only). Each cluster shows the value its "Allies need charging" curve gives it.
+const CLUSTER_GOALS = ['supplyMarking'];
+function clusterRows(goal, ctx) {
+  const f = goal.factors.find(x => x.input === 'craft.allyNeed' && x.points);
+  const chosen = ctx.craft.needClusters.find(c => c.chosen);
+  return ctx.craft.needClusters.map(c => ({ id: c.id, pos: c.pos, missing: c.missing, ratio: c.ratio, range: c.range, denom: c.denom, chosen: c.chosen,
+    chosenId: chosen ? chosen.id : null, chosenMissing: chosen ? chosen.missing : 0, label: f ? f.label : 'Allies need charging', points: f ? f.points : null,
+    value: f ? c.score : 0, needValue: c.needValue, delivered: c.delivered, members: c.members.map(m => Object.assign({}, m)) }));
+}
 function thinkCycle(craft, world) {
   const f = craft.energy / energyMaxOf(craft);
   if (f <= CONST.energyRetreat) craft.recharging = true; else if (f >= CONST.energyResume) craft.recharging = false;
@@ -1556,7 +1554,9 @@ function thinkCycle(craft, world) {
   const goals = roleGoals(role).map(id => lookup(GOALS, id, 'goal'));
   for (const g of goals) {
     const contributions = addImpulse(evaluate(g.factors, ctx), craft, world), score = sumLines(contributions);
-    trace.goals.push({ id: g.id, contributions, score, eligible: score > CONST.goalMinScore });
+    const entry = { id: g.id, contributions, score, eligible: score > CONST.goalMinScore };
+    if (CLUSTER_GOALS.includes(g.id)) entry.clusters = clusterRows(g, ctx);
+    trace.goals.push(entry);
   }
   ev('GoalsEvaluated');
   const eligible = trace.goals.filter(g => g.eligible);
@@ -1584,7 +1584,8 @@ function thinkCycle(craft, world) {
   const { inst, ended } = placeTask(craft, world, def, best.component, payload);   // D6: replaces cancels ALL tasks of the component
   for (const old of ended) ev('TaskEnded', { taskId: old.taskId, uid: old.uid, component: best.component, reason: 'replaced' });
   best.status = 'placed';
-  if (best.id === 'moveToSupply' && !ownMarker(world, craft, 'supplyHome')) addMarker(world, craft, 'supplyHome', craft.pos.slice(), { range: 120, lifetime: 900, assignees: [craft.id] });   // Home (Supply mission): where the craft stood when it set off
+  if (best.id === 'moveToSupply' && !ownMarker(world, craft, 'supplyHome')) { craft.missionRecharged = 0; addMarker(world, craft, 'supplyHome', craft.pos.slice(), { range: 120, lifetime: 900, assignees: [craft.id] }); }   // Home (Supply mission); the mission's recharged-energy tally starts at 0: where the craft stood when it set off
+  if (best.id === 'returnHome') placeSupplyDelivered(world, craft);   // starting home after a delivery: mark the delivery place
   if (payload.kind === 'marker') {   // carried out at once
     craft.lastMarkerTick = world.tick;
     addMarker(world, craft, payload.markerType, payload.point, payload);
@@ -1612,12 +1613,22 @@ function arriveHome(world, craft) {
   const m = ownMarker(world, craft, 'supplyHome');
   if (!m || dist(craft.pos, m.pos) >= 1) return;
   world.markers = world.markers.filter(x => x !== m);
+  craft.missionRecharged = 0;
+  craft.deliveryPoint = null;
+}
+// Supply delivered (X): put when the craft starts to return home, at the place of the delivery (where the arrived supply marker was cleared).
+// Self-assigned, 300 s, value X = energy recharged in allies since the Home marker was first placed. Only a craft that actually arrived has a delivery point.
+function placeSupplyDelivered(world, craft) {
+  if (!craft.deliveryPoint) return;
+  addMarker(world, craft, 'supplyDelivered', craft.deliveryPoint.slice(), { range: 300, lifetime: 300, value: Math.round(craft.missionRecharged || 0), assignees: [craft.id] });
+  craft.deliveryPoint = null;
 }
 // On arrival the delivery marker is deleted and an "arrived" marker is put where the craft stands.
 function arriveAtSupply(world, craft) {
   const m = ownMarker(world, craft, 'supplyZone');
   if (!m || dist(craft.pos, m.pos) >= 1) return;
   world.markers = world.markers.filter(x => x !== m);
+  craft.deliveryPoint = craft.pos.slice();   // where the delivery happens; the Supply delivered marker goes here when the craft sets off home
   addMarker(world, craft, 'supplyArrived', craft.pos.slice(), { range: 120, lifetime: 70, assignees: [craft.id] });
 }
 const CANCELS = {
@@ -1729,6 +1740,7 @@ function runConverter(craft, world, g, w, t) {
   if (amount <= 0) { w.beam = false; return; }   // the giver has nothing to give
   if (!w.beam) world.log.push({ tick: world.tick, type: 'ConverterStarted', craftId: craft.id, groupId: g.id, targetId: tgt.id });
   w.beam = true; craft.energy -= amount; tgt.energy += amount;
+  if (ownMarker(world, craft, 'supplyHome')) craft.missionRecharged = (craft.missionRecharged || 0) + amount;   // Resupply mission tally (since the Home marker was placed)
   if (tgt.energy >= energyMaxOf(tgt) - 1e-9) { tgt.energy = energyMaxOf(tgt); halt('full'); }
 }
 // One weapon per group in the demo. The running attack task gives the group its target; the group fires while the target is inside the gate.
@@ -2277,6 +2289,17 @@ function runChecksInto(rows) {
     check('step 11a map clamp: no craft leaves the 5000 u map in a long run', true, w.crafts.every(c => Math.abs(c.pos[0]) <= CONST.worldSize / 2 + 20 && Math.abs(c.pos[1]) <= CONST.worldSize / 2 + 20));
      }
 
+  // ---- Supply: Marking: clusters near a Supply delivered marker score less ----
+  { const mk = (marker) => { const w = makeWorld(1), c = addCraft(w, { id: 'D', side: 'A', hull: 'Bastion', role: 'supplyDelivery', pos: [0, 0] }),
+        a = addCraft(w, { id: 'A1', side: 'A', hull: 'Firefly', pos: [1500, 0] }), b = addCraft(w, { id: 'B1', side: 'A', hull: 'Firefly', pos: [-1500, 0] });
+      a.energy = 0; b.energy = energyMaxOf(b) * 0.3; if (marker) addMarker(w, c, 'supplyDelivered', [1500 + marker.dx, 0], { range: 300, lifetime: 300, value: 50, assignees: ['D'] }); return { w, c }; };
+    const need = m => { const t = mk(m), s = buildSnapshot(t.c, t.w); return { id: s.craft.needAlly.id, sc: Object.fromEntries(s.craft.needClusters.map(k => [k.id, k.score])) }; };
+    const none = need(null), inside = need({ dx: 0 }), nearby = need({ dx: 500 });   // 500 u from the centre = 200 u past the marker border
+    check('supply marking: without a delivered marker the cluster missing most energy is chosen', 'A1', none.id);
+    check('supply marking: a cluster inside a Supply delivered marker loses 35 and the other cluster wins', [none.sc.A1 - 35, 'B1'], [inside.sc.A1, inside.id], 0.001);
+    check('supply marking: close to a marker border the reduction follows the 400 u curve', none.sc.A1 + curve(DELIVERED_NEAR, 200), nearby.sc.A1, 0.001);
+    const t2 = mk({ dx: 0 }), tr2 = thinkCycle(t2.c, t2.w), g2 = tr2.goals.find(x => x.id === 'supplyMarking');
+    check('supply marking: the cluster list shows the reduced score and the goal carries the delivered factor', [true, true], [Math.abs(g2.clusters.find(k => k.id === 'A1').value - inside.sc.A1) < 0.001, g2.clusters.some(k => k.chosen && k.id === 'B1')]); }
   // ---- map border factor and Marker placement ----
   { const pf = TASKS.moveScout.action.pointFactors.find(f => f.id === 'nearBorder');
     const w = makeWorld(1), c = addCraft(w, { id: 'S', side: 'A', hull: 'Firefly', movementOrders: 1 }), score = () => goalRows(thinkCycle(c, w)).find(g => g.id === 'markerPlacement').score;
@@ -2461,7 +2484,7 @@ const AXIS = {
   'point.relativeRange': ['close', 'far', 'range'], 'craft.focusRange': ['close', 'far', 'range'], 'point.focusRange': ['close', 'far', 'range'], 'craft.referenceTarget.relativeDistance': ['close', 'far', 'range'],
   'obj.hitChanceFromMe': ['low', 'high', '%'], 'group.hitChance': ['low', 'high', '%'], 'obj.hpFraction': ['badly damaged', 'healthy', '%'], 'craft.hpFraction': ['badly damaged', 'healthy', '%'], 'craft.energyFraction': ['low on energy', 'charged', '%'],
   'group.betterTargetGap': ['slightly better', 'a lot better', ''], 'craft.odds': ['poor', 'good', '%'], 'point.rallyProgress': ['moving away', 'moving closer', 'u'], 'craft.markerRecency': ['just marked', 'long ago', '%'], 'craft.authority': ['low authority', 'high authority', ''], 'craft.nearestEnemyStandoff': ['close', 'far', 'standoff'], 'point.nearestEnemyStandoff': ['close', 'far', 'standoff'], 'point.pathEnemyStandoff': ['close', 'far', 'standoff'], 'obj.standoffRange': ['close', 'far', 'standoff'], 'safeMarkers': ['inside the area', 'far outside', 'u'],
-  'lowPowerAllies': ['close', 'far', 'u'], 'craft.generation': ['low generation', 'high generation', '/s'], 'craft.allyNeed': ['little need', 'great need', ''], 'point.needAllyDistance': ['close', 'far', 'u'], 'point.powerDrawDistance': ['close', 'far', 'u'], 'point.safeZoneDistance': ['close', 'far', 'u'], 'obj.energyFraction': ['low on energy', 'charged', '%'], 'obj.energyMax': ['small capacity', 'large capacity', ''], 'obj.hullCost': ['cheap hull', 'costly hull', '']
+  'lowPowerAllies': ['close', 'far', 'u'], 'craft.generation': ['low generation', 'high generation', '/s'], 'craft.allyNeed': ['little need', 'great need', ''], 'craft.allyDeliveredBorderDistance': ['close', 'far', 'u'], 'point.needAllyDistance': ['close', 'far', 'u'], 'point.powerDrawDistance': ['close', 'far', 'u'], 'point.safeZoneDistance': ['close', 'far', 'u'], 'obj.energyFraction': ['low on energy', 'charged', '%'], 'obj.energyMax': ['small capacity', 'large capacity', ''], 'obj.hullCost': ['cheap hull', 'costly hull', '']
 };
 // Stretches of a curve where it is above or below zero: [{ sign, from, to, peak }]; from / to are null where the stretch runs off an end.
 function curveSides(points) {
@@ -2982,6 +3005,13 @@ function explainFormula(l) {
       working: w.x == null ? 'There is no value to read, so the factor adds nothing.' : curveWorking(w), graph: w.x != null };
     case 'valueFrom': return { rule: 'A number multiplied by a fixed scale' + (w.scaleBy ? ' and by ' + w.scaleBy : '') + ': ' + w.meaning + '.', here: w.detail + '.',
       working: fx(w.x) + ' \u00D7 ' + fx(w.scale) + (w.by != null ? ' \u00D7 ' + fx(w.by) : '') + ' = ' + signed(l.value) };
+    case 'cluster': { const c = w.cluster;
+      return { rule: 'Every ally in the evaluation radius is tried as a cluster centre. A cluster is its centre plus every ally within ' + uu(c.range) + ' of it. Its need is the energy those ships are missing, as a share of 80 % of this craft\'s maximum energy (' + fx(c.denom) + '). Each cluster is scored with that need curve, minus the reduction for a recent Supply delivered marker at (or within 400 u of) its centre. The best score is chosen and drives "' + c.label + '" and the delivery area.',
+        here: 'Centre ' + c.id + ': ' + c.members.length + ' ship(s) in the cluster, ' + fx(c.missing) + ' energy missing in total \u2192 ' + fx(c.ratio) + ' of the reference. The ships below add up to that total.',
+        list: c.members.map(m => ({ label: m.id + (m.dist < 1 ? ' (centre)' : ', ' + uu(m.dist) + ' from centre'), note: 'energy ' + fx(m.energy) + ' of ' + fx(m.max), text: fx(m.missing) + ' missing', zero: m.missing <= 0 }))
+          .concat([{ label: 'Total missing', text: fx(c.missing), total: true }]),
+        working: (c.points ? curveWorking(Object.assign({}, w, { x: c.ratio })) + '. ' : '') + (c.delivered && c.delivered.total ? 'Supply delivered reduction ' + signed(c.delivered.total) + (c.delivered.inside ? ' (centre inside a marker)' : ' (' + fx(c.delivered.border) + ' u from the nearest marker border)') + ', so the score is ' + signed(c.value) + '. ' : '') +
+          (c.chosen ? 'This cluster is chosen.' : c.chosenId ? 'Not chosen: the cluster around ' + c.chosenId + ' scores higher.' : 'Not chosen: no cluster is missing energy.'), graph: !!c.points }; }
     case 'cap': return { rule: 'One factor may add or subtract at most ' + w.limit + ' in total.', here: 'The lines of this factor summed to ' + signed(w.raw) + '.',
       working: 'This correction of ' + signed(l.value) + ' brings it back to ' + signed(w.raw + l.value) + '.' };
     case 'impulse': return { rule: 'Every goal and task evaluation gets a random amount from \u2212' + fx(w.range) + ' to +' + fx(w.range) + ' (the craft\'s impulsive stat).',
@@ -2996,7 +3026,7 @@ function showWhy(li) {
   if (whyShown !== li) {
     const e = explain(l);
     whyPop.innerHTML = '<h4><span>' + esc(l.label) + '</span><span class="' + (l.na ? 'muted' : cls(l.value)) + '">' + (l.na ? 'n/a' : signed(l.value)) + '</span></h4>' +
-      '<div class="muted">' + esc(e.rule) + '</div>' + (e.here ? '<div>' + esc(e.here.charAt(0).toUpperCase() + e.here.slice(1)) + '</div>' : '') + (e.graph ? curveSvg(l.why) : '') + (e.working ? '<div class="work">' + esc(e.working) + '</div>' : '');
+      '<div class="muted">' + esc(e.rule) + '</div>' + (e.here ? '<div>' + esc(e.here.charAt(0).toUpperCase() + e.here.slice(1)) + '</div>' : '') + (e.list ? '<ul class="lines">' + e.list.map(x => '<li' + (x.total ? ' class="total"' : '') + '><span>' + esc(x.label) + (x.note ? ' <span class="muted">[' + esc(x.note) + ']</span>' : '') + '</span><span class="v' + (x.zero ? ' muted' : '') + '">' + esc(x.text) + '</span></li>').join('') + '</ul>' : '') + (e.graph ? curveSvg(l.why) : '') + (e.working ? '<div class="work">' + esc(e.working) + '</div>' : '');
     whyShown = li;
   }
   whyPop.hidden = false;
@@ -3099,7 +3129,9 @@ function draw() {
     g2.globalAlpha = 0.7; g2.lineWidth = 1; g2.setLineDash([2, 4]); g2.stroke(); g2.restore(); g2.lineWidth = 1.5;
     const arrived = m.type === 'supplyArrived';
     if (arrived) { g2.save(); g2.strokeStyle = '#fff'; g2.lineWidth = 1.5; g2.beginPath(); g2.arc(s[0], s[1], m.range * view.scale, 0, 2 * Math.PI); g2.stroke(); g2.restore(); }
-    if (power || arrived || m.type === 'supplyZone') {   // lightning bolt: green for Power draw, team colour for Supply zone; a instead of a flag; its centre sits where the flag's pole was, so clicking it still selects the marker
+    if (m.type === 'supplyDelivered') {   // </> sign instead of a flag, centred where the flag sits so clicking still selects the marker
+      g2.save(); g2.font = 'bold 12px ui-monospace,Consolas,monospace'; g2.textAlign = 'center'; g2.textBaseline = 'middle'; g2.fillText('</>', s[0] + 4, s[1] - 9); g2.restore();
+    } else if (power || arrived || m.type === 'supplyZone') {   // lightning bolt: green for Power draw, team colour for Supply zone; a instead of a flag; its centre sits where the flag's pole was, so clicking it still selects the marker
       g2.beginPath(); g2.moveTo(s[0] + 6, s[1] - 18); g2.lineTo(s[0] - 3, s[1] - 8); g2.lineTo(s[0] + 2, s[1] - 8); g2.lineTo(s[0] - 5, s[1] + 1);
       g2.lineTo(s[0] + 7, s[1] - 10); g2.lineTo(s[0] + 2, s[1] - 10); g2.closePath(); g2.fill();
       if (arrived) { g2.save(); g2.strokeStyle = '#fff'; g2.stroke(); g2.restore(); }
@@ -3107,7 +3139,7 @@ function draw() {
     g2.beginPath(); g2.moveTo(s[0], s[1]); g2.lineTo(s[0], s[1] - 13); g2.stroke();
     g2.beginPath(); g2.moveTo(s[0], s[1] - 13); g2.lineTo(s[0] + 9, s[1] - 10); g2.lineTo(s[0], s[1] - 7); g2.closePath(); g2.fill(); }
     if (m.id === demo.markerId) { g2.save(); g2.strokeStyle = col('--sel'); g2.lineWidth = 2; g2.beginPath(); g2.arc(s[0] + 4, s[1] - 8, 12, 0, 2 * Math.PI); g2.stroke(); g2.restore(); }
-    g2.fillText((power ? 'power draw ' : m.type === 'supplyZone' || arrived ? 'supply ' : m.type === 'supplyHome' ? 'home ' : 'safe ') + Math.ceil((m.deadlineTick - demo.world.tick) * CONST.tickSeconds) + ' s' + ((m.type === 'supplyZone' || arrived) && findCraft(demo.world, m.craftId) ? ', ' + Math.round(dist(findCraft(demo.world, m.craftId).pos, m.pos)) + ' u to creator' : ''), s[0] + 11, s[1] - 5);
+    g2.fillText((m.type === 'supplyDelivered' ? 'Supply delivered (' + m.value + ') ' : power ? 'power draw ' : m.type === 'supplyZone' || arrived ? 'supply ' : m.type === 'supplyHome' ? 'home ' : 'safe ') + Math.ceil((m.deadlineTick - demo.world.tick) * CONST.tickSeconds) + ' s' + ((m.type === 'supplyZone' || arrived) && findCraft(demo.world, m.craftId) ? ', ' + Math.round(dist(findCraft(demo.world, m.craftId).pos, m.pos)) + ' u to creator' : ''), s[0] + 11, s[1] - 5);
   }
   if (demo.showShots) drawShots(demo.world, col);
   drawOver(selC, col);
@@ -3174,6 +3206,16 @@ const catSquare = cat => '<span class="catsq' + (cat ? ' cat-' + cat + '" role="
 function categoryKeyHtml() {
   return '<div class="catkey" aria-label="Colour key">' + Object.keys(CATEGORIES).map(k => '<span class="cat-' + k + '"><i></i>' + CATEGORIES[k] + '</span>').join('') + '</div>';
 }
+// Supply: Marking only: every ship cluster that was evaluated, best score first. Hover or focus a row to see its ships and the curve.
+function clustersHtml(g) {
+  if (!g || !g.clusters) return '';
+  const rows = g.clusters.slice().sort((a, b) => b.value - a.value || b.missing - a.missing);
+  const line = c => whyLine({ label: 'Cluster around ' + c.id, objectId: null, dist: null, value: c.value, na: false, metric: c.ratio,
+    note: (c.chosen ? '\u2605 chosen, ' : '') + fx(c.missing) + ' missing, ' + c.members.length + ' ship' + (c.members.length === 1 ? '' : 's'),
+    why: { kind: 'cluster', cluster: c, input: 'craft.allyNeed', points: c.points, x: c.ratio } });
+  return '<div class="muted">Evaluated ship clusters (' + rows.length + ')</div><ul class="lines">' +
+    (rows.length ? rows.map(line).join('') : '<li class="muted">no ally in the evaluation radius</li>') + '</ul>';
+}
 function goalsHtml(tr) {
   collecting = inspLines = [];   // the factor lines of the opened goals explain themselves on hover (see wireWhy)
   if (!tr) return '<div class="muted">No decision stored yet.</div>';
@@ -3186,6 +3228,7 @@ function goalsHtml(tr) {
     if (open) h += '<div class="muted">Candidate actions</div><ul class="actions">' + goal.tasks.map(id => '<li class="' + catClass(taskCategory(id)).trim() + '" tabindex="0" data-action="' + esc(id) + '"><span class="actname">' + esc(taskName(id)) + '</span>' + criteriaHtml(id, tr) + '</li>').join('') +
       '</ul><div class="muted">Goal score factors</div><ul class="lines">' + (r.lines.length ? r.lines.map(whyLine).join('') : '<li class="muted">no factor applies</li>') +
       '<li class="total"><span>Total</span><span class="v ' + cls(r.total) + '">' + signed(r.total) + '</span></li></ul>';
+    if (open) h += clustersHtml(tr.goals.find(x => x.id === r.id));
     return h + '</div>';
   }).join('');
 }

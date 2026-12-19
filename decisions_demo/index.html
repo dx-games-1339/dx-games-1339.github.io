@@ -301,7 +301,7 @@ function runEnergy(world, c) {
   }
   c.energy = Math.min(energyMaxOf(c), next);
 }
-const SHIELD_PENALTY = 0.2, SHIELD_FULL_BLOCK = 0.7, SHIELD_RECHARGE_DELAY_SECONDS = 20;
+const SHIELD_PENALTY = 0.2, SHIELD_FULL_BLOCK = 0.7, SHIELD_RECHARGE_DELAY_SECONDS = 60;   // shields start recharging only after 60 s without damage (was 20 s)
 // Each shield loses 20 % of its base values for every other shield on the ship.
 function shieldStats(shields) {
   const list = (shields || []).filter(x => !x.disabled), k = Math.max(0, 1 - SHIELD_PENALTY * (list.length - 1));
@@ -2207,7 +2207,7 @@ const SCENARIOS = {
     crafts: [
       { id: 'R1', modules: ['smallReactor'], side: 'A', hull: 'Firefly', pos: [-150, 0], shields: ['smallShield'], shield: 30, lastDamageTick: 0 },
       { id: 'R2', modules: ['smallReactor'], side: 'A', hull: 'Mole', pos: [150, 0], shields: ['smallShield', 'smallShield'], shield: 0, lastDamageTick: 0 } ],
-    cycles: [ { label: 'recharge after 20 s without damage, 1 shield (R1) and 2 shields (R2): press Play' } ] },
+    cycles: [ { label: 'recharge after 60 s without damage, 1 shield (R1) and 2 shields (R2): press Play' } ] },
   // Template for later tests of energy transfer (no enemies, crafts do not think on their own). Everything is on side A.
   // Batteries and reactors are interior-only, so the exterior slots left over after the converters and cannons stay empty.
   I: { id: 'I', name: 'Scenario I: Energy logistics', seed: 1, tick: 0, focus: 'BA1', shots: [],

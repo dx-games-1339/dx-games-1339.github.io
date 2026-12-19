@@ -2223,7 +2223,10 @@ const SCENARIOS = {
         groups: [ { id: 'G1', weapon: 'smallCannon', zone: 'exterior' }, { id: 'G2', weapon: 'smallCannon', zone: 'exterior' } ] })) ],
     cycles: [ { label: 'Energy logistics: 2 Bastions with energy converters, 3 Moles with batteries and 2 small cannons each (template, no enemies)' } ] },
   // Both sides: a Supply: Generator and a Supply: Delivery Bastion and six Moles in three pairs (side A Combat: Screening, side B Combat: Detachment), with (c1) parts (see generateEnergyCombatReactors). Crafts think on their own.
-  K: { id: 'K', name: 'Scenario K: Energy combat (c1 parts)', seed: 1, tick: 0, focus: 'BA2', shots: [], generate: generateEnergyCombatReactors, autoThink: true,
+  // Scenario J: a copy of scenario K, except that the interceptors (the side A Combat: Screening Moles) keep the default intelligence of 20.
+  J: { id: 'J', name: 'Scenario J: Energy combat (c1 parts), interceptors at default intelligence', seed: 1, tick: 0, focus: 'BA2', shots: [], generate: seed => generateEnergyCombatReactors(seed, null), autoThink: true,
+    cycles: [ { label: 'Energy combat as scenario K, but the side A Combat: Screening Moles (interceptors) have the default intelligence 20 instead of 200' } ] },
+  K: { id: 'K', name: 'Scenario K: Energy combat (c1 parts)', seed: 1, tick: 0, focus: 'BA2', shots: [], generate: seed => generateEnergyCombatReactors(seed, 200), autoThink: true,
     cycles: [ { label: 'Energy combat, reactors only: per side a Generator and a Delivery Bastion (2 converters each) and 6 Combat: Detachment Moles (c1 cannon, c1 medium cannon, c1 shield, c1 reactor, 2 c1 batteries)' } ] }
 };
 // Layout of scenario K (Energy combat; the base layout is shared code, there is no separate scenario): both sides field two Bastions (Supply: Generator, Supply: Delivery) plus six Combat: Detachment Moles (they advance marker by marker toward the assumed enemy).
@@ -2251,7 +2254,7 @@ function energyCombatLayout() {
 // Mole: (c1) Cannon + (c1) Medium Cannon (exterior 3 of 4), (c1) Shield (2) + (c1) Reactor (1) + 2 (c1) Batteries (interior 5 of 5).
 // Generator Bastion: 2 Energy Converters (exterior 4 of 7), 1 (c2) Reactor (4 slots) + 4 (c1) Batteries (interior 8 of 8).
 // Delivery Bastion: 2 Energy Converters (exterior 4 of 7), 8 (c1) Batteries (interior 8 of 8).
-function generateEnergyCombatReactors() {
+function generateEnergyCombatReactors(seed, sideAIntelligence) {   // sideAIntelligence: intelligence of the side A Moles; undefined = the default (20)
   const moved = { A1: [-1500, -1500], A6: [-1500, 1500] };   // scenario K: A1 and A6 stand further in than the shared layout puts them (y = -/+2300)
   const conv = () => [ { id: 'G1', weapon: 'energyConverter', zone: 'exterior' }, { id: 'G2', weapon: 'energyConverter', zone: 'exterior' } ];
   const defs = energyCombatLayout().map(d => Object.assign({}, d, moved[d.id] ? { pos: moved[d.id].slice() } : {}, d.hull === 'Mole'
@@ -2260,6 +2263,7 @@ function generateEnergyCombatReactors() {
       ? { shields: [], modules: ['c2Reactor', ...Array(4).fill('c1Battery')], groups: conv() }
       : { shields: [], modules: Array(8).fill('c1Battery'), groups: conv() }));
   // Two more side A Combat: Screening Moles (A7, A8) in the same column (x = -1500) as the other Moles, in the gaps between A1 / A3 and A4 / A6; same parts as the others.
+  if (sideAIntelligence != null) for (const d of defs) if (d.side === 'A' && d.hull === 'Mole') d.intelligence = sideAIntelligence;   // scenario K: side A Moles sample 200 points per movement / marker task (default 20)
   const a1 = defs.find(d => d.id === 'A1');
   for (const [id, y] of [['A7', -800], ['A8', 800]]) defs.push(Object.assign({}, a1, { id, pos: [a1.pos[0], y], shields: a1.shields.slice(), modules: a1.modules.slice(), groups: a1.groups.map(g => Object.assign({}, g)) }));
   return defs;

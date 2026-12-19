@@ -80,21 +80,18 @@ button{font:inherit;padding:3px 8px;border:1px solid var(--line);background:var(
 button:focus-visible,summary:focus-visible{outline:2px solid var(--sel);outline-offset:1px}
 table.stats,table.stats tbody{display:grid;grid-template-columns:1fr 1fr;column-gap:16px}table.stats tbody{grid-column:1/-1}table.stats tr{display:flex;justify-content:space-between;gap:8px;border-bottom:1px solid var(--line)}
 #panelsToggle{display:none;font-weight:600}
-/* Mobile view (narrow screens, or landscape phones): by default only the header and a full-screen map; the "panels" checkbox in the header shows the side panels below the map. */
+/* Mobile view (narrow screens, or landscape phones): header on top, map filling the rest. No weapons panel. The "panels" checkbox in the header shows the craft-thinking panel (#side) at the bottom; it is hidden by default so the map fills the screen. */
 @media (max-width:800px),(pointer:coarse) and (max-height:500px){
-#bar .ctl{max-width:100%;min-width:0}#bar select{max-width:100%;min-width:0;flex:1}#status{flex-basis:100%;order:1}
-#panelsToggle{display:flex}
 html,body{height:100%}
-body{height:100vh;height:100dvh;overflow:hidden;grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr)}
-#armsGrip{display:none}
-body:not(.panels-on) :is(#arms,#side,#layers,#legend){display:none}
-#side{border-left:0}#arms{width:auto!important}
+body{display:flex;flex-direction:column;height:100vh;height:100dvh;overflow:hidden}
+#bar{flex:none}#bar .ctl{max-width:100%;min-width:0}#bar select{max-width:100%;min-width:0;flex:1}#status{flex-basis:100%;order:1}
+#panelsToggle{display:flex}
+#arms,#armsGrip{display:none}
+#mapwrap{flex:1 1 0;min-height:120px}
+#side{display:none;flex:none;height:42vh;height:42dvh;border-left:0;border-top:1px solid var(--line)}
+body.panels-on #side{display:flex}
+body:not(.panels-on) :is(#layers,#legend){display:none}
 #layers{left:8px;right:auto;bottom:24px}
-body.panels-on{height:auto;min-height:100dvh;overflow:visible;grid-template-rows:none;grid-auto-rows:auto}
-body.panels-on #bar{position:sticky;top:0;z-index:30}
-body.panels-on #mapwrap{order:1;height:60vh;height:60dvh;min-height:240px}
-body.panels-on #arms{order:2;max-height:40vh}
-body.panels-on #side{order:3;height:80vh;height:80dvh}
 }
 ul.actions li{position:relative}.actname{cursor:help;text-decoration:underline dotted}
 .crit{display:none;position:absolute;left:-16px;right:0;top:100%;z-index:20;background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:6px;box-shadow:0 4px 14px #0005;padding:6px 8px;pointer-events:none}
@@ -142,7 +139,7 @@ ul.hist li.dec.cat{border-left:3px solid var(--cat)}
 </style>
 </head>
 <body>
-<div id="bar"><strong>Decision demo</strong><label id="panelsToggle" title="Show or hide the weapons, inspector and balance panels (mobile view)"><input type="checkbox" id="optPanels"> panels</label><span class="muted" id="status">Empty map: press Spawn to add a craft.</span>
+<div id="bar"><strong>Decision demo</strong><label id="panelsToggle" title="Show or hide the craft thinking panel at the bottom (mobile view)"><input type="checkbox" id="optPanels"> panels</label><span class="muted" id="status">Empty map: press Spawn to add a craft.</span>
 <span class="ctl"><select id="selScenario" title="Scenario and cycle (fresh world, no decision yet: press Think now)"></select>
 <label title="Seed of the random stream; takes effect on Reset">seed <input type="number" id="seed" value="1" step="1"></label><button id="btnReset" title="Rebuild the scenario with this seed">Reset</button></span>
 <button id="btnSpawn" title="Configure a craft and add it to the map">Spawn craft</button><span class="break"></span>
@@ -2790,7 +2787,7 @@ function drawOver(sel, col) {
 }
 // Shot arrows: shooter to target at the moment of firing; side colour of the shooter; solid = hit, dashed = miss. Visible for SHOT_TICKS of world
 // time, and at least SHOT_MS of real time (so a shot is still seen at 16x). Redrawn while the world runs.
-const SHOT_TICKS = 20, SHOT_MS = 400, shotSeen = new WeakMap();
+const SHOT_TICKS = 40, SHOT_MS = 800, shotSeen = new WeakMap();
 function drawShots(world, col) {
   const nowMs = Date.now(), sideOf = id => { const c = world.crafts.find(x => x.id === id); return c ? c.side : null; };
   for (const sh of world.shots) {
@@ -3816,7 +3813,7 @@ const ASSUMED_BUILD = [
   'Scenario C ends when one side has no craft left; there is no time limit.',
   'Loading any scenario keeps "crafts think on their own" on unless you have unticked it.',
   'Changing a role in the inspector takes effect at the craft\'s next decision (Think now shows it at once) and drops the craft\'s own radius, so the role\'s radius applies. The spec applies a role at creation; changing it later is a demo feature. Existing tasks stay queued.',
-  'Shot arrows: from shooter to target, in the shooter\'s side colour, solid for a hit and dashed for a miss. They fade over 2 s of world time but stay at least 0.4 s of real time, so they remain visible at 16x.',
+  'Shot arrows: from shooter to target, in the shooter\'s side colour, solid for a hit and dashed for a miss. They fade over 4 s of world time but stay at least 0.8 s of real time, so they remain visible at 16x.',
   'Parameter edits in this box apply at once except those marked "on Reset".'
 ];
 function renderParams() {
@@ -4098,9 +4095,9 @@ renderBalance();
 if (typeof ResizeObserver !== 'undefined') new ResizeObserver(resize).observe(wrap);
 window.addEventListener('resize', resize);
 resize();
-// Default scene: scenario K, loaded paused, speed 20x (demo.speed), and set playing 2 s after the game has loaded.
-loadScenario('K', 0, { think: false });
-demo.running = false; updatePlayButton(); note('scenario K loaded: starts playing in 2 s');
+// Default scene: scenario K with seed 55, loaded paused, speed 20x (demo.speed), and set playing 2 s after the game has loaded.
+loadScenario('K', 0, { think: false, seed: 55 });
+demo.running = false; updatePlayButton(); note('scenario K (seed 55) loaded: starts playing in 2 s');
 {
   const w0 = demo.world;
   setTimeout(() => {   // skipped if the player already pressed Play / Step or loaded another scenario in the meantime

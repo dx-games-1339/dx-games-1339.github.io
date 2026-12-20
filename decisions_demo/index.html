@@ -184,7 +184,7 @@ ul.hist li.dec.cat{border-left:3px solid var(--cat)}
 <div class="tabpanel pad" role="tabpanel" id="pane-con" aria-labelledby="tab-con" hidden><h2>Decision constructor</h2><div class="muted">Edit any role, goal or task, including the built-in ones. Each factor has an Impact setting that scales what it adds to or takes from the score (100% is normal, 0% switches it off). Changes apply from each craft’s next decision and are kept in this browser.</div><div class="loadrow"><button id="conExport">Export to JSON</button><button id="conImport">Import from JSON</button><input type="file" id="conFile" accept=".json,application/json" hidden></div><div id="conResult" role="status"></div><div class="loadrow" id="conKinds"></div><div id="conList"></div></div>
 </div>
 
-<dialog id="spawnDlg"><form id="spawnForm"><h2>Spawn a craft</h2><div class="grid"><label>Side<select id="spSide"><option value="A">A</option><option value="B">B</option></select></label><label>Hull<select id="spHull"></select></label><label>Role<select id="spRole"></select></label><fieldset class="slotbox"><legend>Weapons and slots</legend><div id="spCells"></div><ul class="mounts" id="spMounts"></ul><div class="addrow"><select id="spWeapon" aria-label="Weapon"></select><select id="spZone" aria-label="Slot kind"><option value="auto">Any slots</option><option value="exterior">Exterior</option><option value="interior">Interior</option></select><button type="button" id="spAddW">Add weapon</button></div><div id="spSlotMsg" role="status"></div></fieldset><label>X (u)<input type="number" id="spX" value="0" required min="-2500" max="2500" step="any"></label><label>Y (u)<input type="number" id="spY" value="0" required min="-2500" max="2500" step="any"></label><label>Hull points<input type="number" id="spHp" value="100" required min="1" step="1"></label><label>Intelligence (sample points)<input type="number" id="spInt" value="20" required min="1" max="200" step="1"></label><label>Preferred range (u)<input type="number" id="spRange" value="200" required min="0"></label><label>Preference for danger<input type="number" id="spDanger" value="0" required step="any"></label><label>Opportunism<input type="number" id="spOpp" value="1" required step="any"></label><label>Caution (0-3)<input type="number" id="spCaution" value="1" min="0" max="3" required step="any"></label><label>Aggression (0-3)<input type="number" id="spAggr" value="1" min="0" max="3" required step="any"></label><label>Overguarding (-1 to 5)<input type="number" id="spOverg" value="1" min="-1" max="5" required step="any"></label><label>High-value threshold<input type="number" id="spHvt" value="500" min="0" required step="any"></label><label>Impulsive (0 to 100)<input type="number" id="spImpulsive" value="5" required min="0" max="100" step="any"></label><label>Authority (0 to 2, blank = role default)<input type="number" id="spAuth" min="0" max="2" step="0.1"></label><label class="chk"><input type="checkbox" id="spAst"> In asteroid field</label></div><div class="act"><button type="button" id="spCancel">Cancel</button><button type="submit">Spawn craft</button></div></form></dialog>
+<dialog id="spawnDlg"><form id="spawnForm"><h2>Spawn a craft</h2><div class="grid"><label>Side<select id="spSide"><option value="A">A</option><option value="B">B</option></select></label><label>Hull<select id="spHull"></select></label><label>Role<select id="spRole"></select></label><label>Preset<select id="spPreset"></select></label><fieldset class="slotbox"><legend>Weapons and slots</legend><div id="spCells"></div><ul class="mounts" id="spMounts"></ul><div class="addrow"><select id="spWeapon" aria-label="Weapon"></select><select id="spZone" aria-label="Slot kind"><option value="auto">Any slots</option><option value="exterior">Exterior</option><option value="interior">Interior</option></select><button type="button" id="spAddW">Add weapon</button></div><div id="spSlotMsg" role="status"></div></fieldset><label>X (u)<input type="number" id="spX" value="0" required min="-2500" max="2500" step="any"></label><label>Y (u)<input type="number" id="spY" value="0" required min="-2500" max="2500" step="any"></label><label>Hull points<input type="number" id="spHp" value="100" required min="1" step="1"></label><label>Intelligence (sample points)<input type="number" id="spInt" value="20" required min="1" max="200" step="1"></label><label>Preferred range (u)<input type="number" id="spRange" value="200" required min="0"></label><label>Power management autonomy (-1 to +1)<input type="number" id="spPma" value="0" min="-1" max="1" required step="any"></label><label>Opportunism<input type="number" id="spOpp" value="1" required step="any"></label><label>Caution (0-3)<input type="number" id="spCaution" value="1" min="0" max="3" required step="any"></label><label>Aggression (0-3)<input type="number" id="spAggr" value="1" min="0" max="3" required step="any"></label><label>Overguarding (-1 to 5)<input type="number" id="spOverg" value="1" min="-1" max="5" required step="any"></label><label>High-value threshold<input type="number" id="spHvt" value="500" min="0" required step="any"></label><label>Impulsive (0 to 100)<input type="number" id="spImpulsive" value="5" required min="0" max="100" step="any"></label><label>Authority (0 to 2, blank = role default)<input type="number" id="spAuth" min="0" max="2" step="0.1"></label><label class="chk"><input type="checkbox" id="spAst"> In asteroid field</label></div><div class="act"><button type="button" id="spCancel">Cancel</button><button type="submit">Spawn craft</button></div></form></dialog>
 <script>
 // ==== ENGINE-START ====
 // Reminder: adding, removing or renaming a SECTION or PART means updating the CLAUDE WORKING MAP at the top of the file in the same edit.
@@ -202,6 +202,7 @@ const CONST = {
   safeDistance: 700,   // nearest enemy at least this far: safe to stand still and recharge   // [TODO: Re-evaluate] 700 u safe distance
   criticalHull: 0.35,   // [TODO: Re-evaluate] hull fraction at or below which damage is critical
   recentHitSeconds: 100,   // [TODO: Re-evaluate] critical hull counts only if hit this recently
+  highShield: 0.70,   // [ASSUMED] shield fraction above which shields are high (Hunt down: Shield high +10)
   lowShield: 0.30,   // [TODO: Re-evaluate] shield fraction at or below which shields are low (shielded craft only)
   markerCooldownSeconds: 60,   // "Marked location recently" fades from -100 to 0 over this time
   markerRange: 400,            // [ASSUMED] radius of the area a marker covers
@@ -226,7 +227,7 @@ const CONST = {
   // [ASSUMED] placeholder weapon model (handoff section 5, Q1 answered "placeholder")
   weapon: { name: 'Small Cannon', cost: 30, preferredRange: 200, maxRange: 450, aimTime: 10, fireInterval: 20,   // fireInterval = cooldown
             damage: 90, visibilityIncrease: 0.20, preferredVisibility: 2000,   // 2 hits destroy a Firefly, 3 a Mole
-            slots: 1, class: 1, energyUpkeep: 1, shotEnergy: 15 }   // slots the weapon takes up (real game: Small Cannon 1, Medium Cannon 2)
+            slots: 1, class: 1, energyUpkeep: 1, shotEnergy: 15 }   // slots the weapon takes up (every cannon takes 1 slot; the Energy Converter 2)
 };
 // Speed, cost and danger zones from the project facts; hp is [ASSUMED].
 const HULLS = {
@@ -240,13 +241,22 @@ const HULLS = {
 const WEAPONS = { smallCannon: CONST.weapon,
   // Visibility values are the documentation's (5.2). 1 hit destroys an unshielded Firefly, 2 a Mole.
   mediumCannon: { name: 'Medium Cannon', cost: 60, preferredRange: 200, maxRange: 600, aimTime: 10, fireInterval: 25,
-                  damage: 160, visibilityIncrease: 0.40, preferredVisibility: 3400, slots: 2, class: 1, energyUpkeep: 1, shotEnergy: 20 },
+                  damage: 160, visibilityIncrease: 0.40, preferredVisibility: 3400, slots: 1, class: 1, energyUpkeep: 1, shotEnergy: 20 },
   // (c1) set, from the balancing simulation (Mole v Mole at 250 u): firing carries the energy cost, passive upkeep is tiny. The default parts are unchanged.
   // The (c1) Medium Cannon hits hard but rarely: damage 90 and preferred range 150 (hit chance at 250 u: about 30 %, against 55 % at 200).
   c1Cannon: { name: '(c1) Cannon', cost: 30, preferredRange: 200, maxRange: 450, aimTime: 10, fireInterval: 20,
               damage: 25, visibilityIncrease: 0.20, preferredVisibility: 2000, slots: 1, class: 1, energyUpkeep: 0.05, shotEnergy: 16 },
   c1MediumCannon: { name: '(c1) Medium Cannon', cost: 60, preferredRange: 150, maxRange: 600, aimTime: 10, fireInterval: 25,
-                    damage: 90, visibilityIncrease: 0.40, preferredVisibility: 3400, slots: 2, class: 1, energyUpkeep: 0.05, shotEnergy: 24 },
+                    damage: 90, visibilityIncrease: 0.40, preferredVisibility: 3400, slots: 1, class: 1, energyUpkeep: 0.05, shotEnergy: 24 },
+  // Larger cannons. [ASSUMED] visibilityIncrease (not given): 0.40 for the c2 Medium, 0.20 for the c2 Small, 0.60 for both Large cannons.
+  c1LargeCannon: { name: '(c1) Large Cannon', cost: 50, preferredRange: 350, maxRange: 700, aimTime: 20, fireInterval: 50,
+                   damage: 110, visibilityIncrease: 0.60, preferredVisibility: 3400, slots: 1, class: 1, energyUpkeep: 0.05, shotEnergy: 90 },
+  c2SmallCannon: { name: '(c2) Small Cannon', cost: 60, preferredRange: 150, maxRange: 350, aimTime: 3, fireInterval: 10,
+                   damage: 100, visibilityIncrease: 0.20, preferredVisibility: 3100, slots: 1, class: 2, energyUpkeep: 0.1, shotEnergy: 70 },
+  c2MediumCannon: { name: '(c2) Medium Cannon', cost: 80, preferredRange: 350, maxRange: 750, aimTime: 20, fireInterval: 50,
+                    damage: 560, visibilityIncrease: 0.40, preferredVisibility: 8700, slots: 1, class: 2, energyUpkeep: 0.2, shotEnergy: 400 },
+  c2LargeCannon: { name: '(c2) Large Cannon', cost: 120, preferredRange: 500, maxRange: 900, aimTime: 25, fireInterval: 90,
+                   damage: 1100, visibilityIncrease: 0.60, preferredVisibility: 10000, slots: 1, class: 2, energyUpkeep: 0.2, shotEnergy: 900 },
   // Civilian device: it gives energy to an allied craft instead of shooting. No accuracy: the beam always connects while the ally is in range.
   // civilian = true: it does not count towards weapon range (standoffOf), strength or attack orders. It has no damage, cooldown or visibility cost.
   energyConverter: { name: 'Energy Converter', cost: 40, civilian: true, preferredRange: 130, maxRange: 130, aimTime: 20, fireInterval: 0,
@@ -256,14 +266,16 @@ const combatGroups = c => c.groups.filter(g => !weaponsOf(g).every(isCivilian));
 
 // Shields: interior only. amount and recharge are per shield before diminishing returns.
 const SHIELDS = { smallShield: { name: 'Small shield', cost: 40, class: 1, slots: 2, amount: 120, recharge: 2, interiorOnly: true, energyUpkeep: 2, regenEnergy: 1 },
-  c1Shield: { name: '(c1) Shield', cost: 40, class: 1, slots: 2, amount: 120, recharge: 2, interiorOnly: true, energyUpkeep: 0.15, regenEnergy: 0.1 } };
+  c1Shield: { name: '(c1) Shield', cost: 40, class: 1, slots: 2, amount: 120, recharge: 2, interiorOnly: true, energyUpkeep: 0.15, regenEnergy: 0.1 },
+  // recharge 3 per second; [ASSUMED] regenEnergy 0.1 (as the (c1) Shield), not given.
+  c2Shield: { name: '(c2) Shield', cost: 300, class: 2, slots: 5, amount: 600, recharge: 3, interiorOnly: true, energyUpkeep: 0.1, regenEnergy: 0.1 } };
 const MODULES = {
   smallReactor: { name: 'Small reactor', cost: 20, class: 1, slots: 1, energyMax: 5, generation: 4, interiorOnly: true },
   smallBattery: { name: 'Small battery', cost: 10, class: 1, slots: 1, energyMax: 35, interiorOnly: true },
   c1Reactor: { name: '(c1) Reactor', cost: 20, class: 1, slots: 1, energyMax: 5, generation: 0.35, interiorOnly: true },
   c1Battery: { name: '(c1) Battery', cost: 20, class: 1, slots: 1, energyMax: 100, interiorOnly: true },
   c2Reactor: { name: '(c2) Reactor', cost: 800, class: 2, slots: 4, energyMax: 0, generation: 4, interiorOnly: true },
-  c2Battery: { name: '(c2) Battery', cost: 40, class: 2, slots: 1, energyMax: 1200, interiorOnly: true },
+  c2Battery: { name: '(c2) Battery', cost: 40, class: 2, slots: 3, energyMax: 1200, interiorOnly: true },
   mediumBatteryArray: { name: 'Medium Battery array', cost: 100, class: 2, slots: 4, energyMax: 1600, interiorOnly: true } };
 const partOf = id => WEAPONS[id] || SHIELDS[id] || MODULES[id];
 // Ship cost: hull cost + the cost of all mounted components (weapons, shields, modules) as one number.
@@ -412,6 +424,8 @@ function validateLoadout(hullId, mounts) {
 //   curve:     query, points              (curve over the distance to each object)
 //   curveOf:   input (number), args?, points, whenMissing? (the value to use when the input has no reading; without it the factor is n/a = 0)
 //   valueFrom: input (number), args?, scale?, scaleBy? (input)   -> input x scale x scaleBy
+//   bestOf:     query (SETS), factors (evaluated once per object with obj.* inputs; the object with the highest total supplies the lines, the others are only listed)
+//   curveOfEach: query (SETS), input (an obj.* number), args?, points, scaleBy? (input)   -> one line per object: curve of its number, times scaleBy
 // Marker types. Only those marked implemented can be placed; the rest are reserved for the next step.
 const POWER_DRAW_GREEN = '#2ecc71';   // Power draw markers are green in every faction
 // Marker types whose area works like a Power draw area for Draw energy / Charge up (the nearest-source, in-area and being-fed checks).
@@ -440,6 +454,8 @@ const MARKER_TYPES = {
   requestingHelp: { name: 'Requesting help', implemented: false }
 };
 const AUTHORITY_RANGE = [0, 2];
+const DANGER_ENERGY_FLOOR = 0.2, DANGER_LOW = 0.3, DANGER_HIGH = 3, HUNT_RANGE_TOLERANCE = 10;   // Hunt down: enemies stop shooting at 20 % energy; Danger is 0 up to 30 % of our max shield and full at 3 x (shield + hull); Engage places no move within 10 u of the preferred range [ASSUMED tolerance]
+const KILL_ESTIMATE_SECONDS = 180;   // the time the Hunt down kill chance estimate lets every weapon fire (see killChanceEstimate)
 const GOALS = {
   // ---- Self preserving: eligible only while the craft is recharging or in danger; the other goals carry penalties for both. ----
   selfPreserve: { id: 'selfPreserve', name: 'Self preserving', category: 'maintenance', tasks: ['retreatFromDanger', 'retreatToRecharge', 'holdAndRecharge'], factors: [
@@ -527,7 +543,6 @@ const TASKS = {
       pointFactors: [
         { id: 'distRel', label: 'Distance to target (relative)', kind: 'curveOf', input: 'point.relativeRange',
           points: [[1 / 3, -60], [0.5, 0], [1, 60], [2, 0], [3, -60]] },
-        { id: 'danger',  label: 'Danger', kind: 'valueFrom', input: 'point.dangerCount', args: { radius: 300 }, scale: 5, scaleBy: 'craft.preferenceForDanger' },
         { id: 'explosionZone', label: 'In explosion zone', kind: 'perObject', query: 'dangerZonesContainingPoint', value: -50 } ] } },
   attackTarget: { id: 'attackTarget', name: 'Attack at preferred range', category: 'aggression', component: 'weaponGroup', deadline: 120, replaces: false,
     cancelWhen: [{ id: 'hitsByGroup', n: 5 }, { id: 'targetGone' }, { id: 'targetOutsideRadius' }],
@@ -942,7 +957,52 @@ TASKS.moveToPositionMarker = { id: 'moveToPositionMarker', name: 'Move to Take p
 const authorityOf = craft => (craft.authority != null ? craft.authority : ROLES[craft.role].authority != null ? ROLES[craft.role].authority : 1);
 // Every role preserves itself and manages its power, whether or not its goal list says so.
 const ALWAYS_GOALS = ['selfPreserve', 'powerManagement'];
-const roleGoals = role => role.goals.concat(ALWAYS_GOALS.filter(g => !role.goals.includes(g)));
+// A goal with fills: 'selfPreserve' is a variant of that always-present goal: a role that lists one takes it instead of the default.
+const roleGoals = role => role.goals.concat(ALWAYS_GOALS.filter(g => !role.goals.some(x => x === g || (GOALS[x] && GOALS[x].fills === g))));
+// ---- Self preserving: advanced: a copy of Self preserving with its own id, so it can be changed later without touching the default. Same factors and tasks for now. ----
+GOALS.selfPreserveAdvanced = Object.assign(JSON.parse(JSON.stringify(GOALS.selfPreserve)), { id: 'selfPreserveAdvanced', name: 'Self preserving: advanced', fills: 'selfPreserve' });
+// Combat: Advanced: aggression goals Engage at range, Close in and Hunt down, then Self preserving: advanced and the default Power management.
+// Engage at range and Close in are placeholders (never eligible). Hunt down has no tasks yet: it is flagged placeholder so the library validator accepts that.
+// [ASSUMED] authority is that of Combat: Detachment. Evaluation radius 2500.
+GOALS.engageAtRange = { id: 'engageAtRange', name: 'Engage at range', category: 'aggression', placeholder: true, tasks: [], factors: [Object.assign({}, NOT_IMPLEMENTED)] };
+GOALS.closeIn = { id: 'closeIn', name: 'Close in', category: 'aggression', placeholder: true, tasks: [], factors: [Object.assign({}, NOT_IMPLEMENTED)] };
+// Hunt down: every enemy in the evaluation radius is scored as a whole with the three factors below (one bestOf factor), and the BEST target's score is the score of the goal.
+// The other targets are listed in the trace (their totals) but add nothing.
+//   Opportunity: the enemy's ship cost (hull and components) over this craft's: +0 at 0.4, rising in a straight line to +40 at 3 and more; times the craft's opportunism.
+//   Distance: 0 while the enemy is within the longest weapon range of this craft, falling in a straight line to -50 at that range plus half the evaluation radius.
+//   Kill chance: -20 at 0 %, +20 at 70 % and more; see killChanceEstimate (all weapons, 180 s, from the preferred range).
+GOALS.huntDown = { id: 'huntDown', name: 'Hunt down', category: 'aggression', tasks: ['huntEngageRange', 'huntAttack'], factors: [
+  { id: 'mustRecharge', label: 'Needs to recharge', kind: 'flat', input: 'craft.recharging', value: -100 },
+  { id: 'mustEscape', label: 'Must escape danger', kind: 'flat', input: 'craft.inDanger', value: -100 },
+  { id: 'noEnemy', label: 'No enemy present', kind: 'countZero', query: 'enemies', value: -100 },
+  { id: 'bestTarget', label: 'Best target', kind: 'bestOf', query: 'enemies', factors: [
+    { id: 'opportunity', label: 'Opportunity', kind: 'curveOf', input: 'obj.shipCostRatio', points: [[0.4, 0], [3, 40]], scaleBy: 'craft.opportunism' },
+    { id: 'targetDistance', label: 'Distance to target', kind: 'curveOf', input: 'obj.reachOvershoot', points: [[0, 0], [1, -50]] },
+    { id: 'killChance', label: 'Kill chance', kind: 'curveOf', input: 'obj.killChance', points: [[0, -20], [0.7, 20]] },
+    // Danger: all enemies within (our distance to the target) of the target; their damage before they fall to 20 % energy (see damagePotential) against our shield + hull.
+    // 0 up to 30 % of our max shield, -80 at 3 x (shield + hull), straight in between (the input is that 0..1 share); times caution. Not capped at 100, so caution 2 or 3 really counts.
+    { id: 'huntDanger', label: 'Danger', kind: 'curveOf', input: 'obj.danger', points: [[0, 0], [1, -80]], scaleBy: 'craft.caution' } ] },
+  { id: 'shieldHigh', label: 'Shield high', kind: 'flat', input: 'craft.shieldHigh', value: 10 } ] };
+// The two tasks of Hunt down act on the goal's best target (ctx.goalTarget, set by thinkCycle from the "Best target" lines).
+// Engage at preferred range: one straight move to the point on the line craft -> target that lies the craft's preferred range from the target.
+TASKS.huntEngageRange = { id: 'huntEngageRange', name: 'Engage at preferred range (Hunt down)', category: 'movement', component: 'hull', deadline: 600, replaces: true, cancelWhen: [],
+  factors: [
+    { id: 'chosen', label: 'Goal chosen', kind: 'flat', input: 'always', value: 30 },
+    { id: 'moving', label: 'Already moving to engage at preferred distance', kind: 'flat', input: 'craft.hasTask', args: { task: 'huntEngageRange' }, value: -40 },
+    { id: 'unplugs', label: 'Unplugs charging', kind: 'flat', input: 'craft.chargingUp', value: -45 } ],
+  action: { type: 'moveToPreferredRange' } };
+// Attack target at distance: orders the goal's target to ONE weapon group per cycle. A group may not be ordered while a group with a longer aim time is still not on that target,
+// so the slowest-to-aim groups are always ordered first.
+TASKS.huntAttack = { id: 'huntAttack', name: 'Attack target at distance (Hunt down)', category: 'aggression', component: 'weaponGroup', deadline: 240, replaces: true,
+  cancelWhen: [{ id: 'targetGone' }, { id: 'targetOutsideRadius' }],
+  factors: [
+    { id: 'chosen', label: 'Goal chosen', kind: 'flat', input: 'always', value: 20 },
+    { id: 'unarmed', label: 'Group has no weapon (energy converter only)', kind: 'flat', input: 'group.isArmed', not: true, value: -100 },
+    { id: 'weaponsOff', label: 'No weapon of the group is switched on', kind: 'flat', input: 'group.hasPoweredWeapon', not: true, value: -100 },
+    { id: 'alreadyOrdered', label: 'Group already ordered on this target', kind: 'flat', input: 'group.orderedOnGoalTarget', value: -100 },
+    { id: 'slowerFirst', label: 'A group that is slower to aim is not on the target yet', kind: 'flat', input: 'group.slowerGroupNotOnTarget', value: -100 } ],
+  action: { type: 'attackGoalTarget' } };
+ROLES.combatAdvanced = { id: 'combatAdvanced', name: 'Combat: Advanced', roleEvaluationRadius: 2500, authority: 0.5, goals: ['engageAtRange', 'closeIn', 'huntDown', 'selfPreserveAdvanced', 'powerManagement'] };
 // ==== END: DATA ====
 
 // ==== SECTION: RNG ====
@@ -1013,7 +1073,7 @@ function pickCraft(v, crafts, sx, sy, hitPx) {
 // ==== SECTION: FACTORS ==== (step 2)
 
 // A line with added:false is listed in the trace but is not part of the sum (gate mode, T28).
-const UNCAPPED_FACTORS = new Set(['debugReasons', 'interceptValue']);   // built-in factors allowed past MAX_FACTOR: Switch off idle parts / Debug reasons (-200)
+const UNCAPPED_FACTORS = new Set(['debugReasons', 'interceptValue', 'huntDanger']);   // built-in factors allowed past MAX_FACTOR: Switch off idle parts / Debug reasons (-200)
 const MAX_FACTOR = 100;   // default cap on what one motivation factor may add or subtract; custom tasks are exempt
 const isCustomTaskList = fs => Object.values(TASKS).some(t => t.origin === 'custom' && (t.factors === fs || (t.action && (t.action.pointFactors === fs || t.action.candidateFactors === fs))));
 const sumLines = lines => lines.reduce((s, l) => (l.added === false ? s : s + l.value), 0);
@@ -1141,7 +1201,7 @@ const INPUTS = {
   'craft.inCover':               { type: 'bool',   read: c => c.craft.inAsteroidField },
   'craft.groups.allHaveTargets': { type: 'bool',   read: c => c.craft.noGroupWithoutTarget },
   'craft.intelligence':          { type: 'number', read: c => c.craft.intelligence },
-  'craft.preferenceForDanger':   { type: 'number', read: c => c.craft.preferenceForDanger },
+  'craft.powerManagementAutonomy': { type: 'number', read: c => c.craft.powerManagementAutonomy },
   'craft.opportunism':           { type: 'number', read: c => c.craft.opportunism },
   'craft.caution':               { type: 'number', read: c => c.craft.caution },
   'craft.aggression':            { type: 'number', read: c => c.craft.aggression },
@@ -1193,7 +1253,15 @@ const INPUTS = {
   'obj.distance':                { type: 'number', read: c => c.distToCandidate },
   'obj.outOfConverterRange':     { type: 'bool',   read: c => c.distToCandidate > Math.max(0, ...weaponsOf(c.group).filter(w => (WEAPONS[w.weapon] || {}).civilian).map(w => WEAPONS[w.weapon].maxRange)) },
   'obj.hullCost':                { type: 'number', read: c => c.candidate.hullCost },
+  'obj.shipCostRatio':           { type: 'number', read: c => (c.craft.shipCost > 0 ? c.candidate.shipCost / c.craft.shipCost : null) },   // candidate hull + components cost / own hull + components cost
+  'obj.reachOvershoot':          { type: 'number', read: c => (c.distToCandidate - c.craft.maxWeaponRange) / (0.5 * c.radius) },   // distance beyond the longest own weapon range, in half evaluation radii (0 or less = in reach)
+  'obj.killChance':              { type: 'number', read: c => c.killChanceOn(c.candidate) },   // 0 to 1, see killChanceEstimate
   'obj.hitChanceFromMe':         { type: 'number', read: c => c.group.hitChanceOn(c.candidate) },
+  'obj.danger':                  { type: 'number', read: c => c.dangerOn(c.candidate).ratio },   // 0..1, see dangerEstimate
+  'craft.shieldHigh':            { type: 'bool',   read: c => c.craft.shieldFraction != null && c.craft.shieldFraction > CONST.highShield },
+  'group.isArmed':               { type: 'bool',   read: c => !!c.group.isArmed },
+  'group.orderedOnGoalTarget':   { type: 'bool',   read: c => !!c.goalTarget && (c.group.target === c.goalTarget.id || c.group.queuedTargets.includes(c.goalTarget.id)) },
+  'group.slowerGroupNotOnTarget': { type: 'bool',  read: c => !!c.group.slowerGroupNotOnTarget },
   'obj.shotMeWithin':            { type: 'bool',   read: (c, a) => c.candidate.shotUsWithin(a.window) },
   'obj.shotAlliesWithin':        { type: 'bool',   read: (c, a) => c.candidate.shotAlliesWithin(a.window) }
 };
@@ -1255,6 +1323,17 @@ const INPUT_INFO = {
   'obj.shotByAllies': ['allies fired at the candidate recently', (c, a) => 'looking back ' + a.window + ' s at shots on ' + c.candidate.id],
   'obj.outOfConverterRange': ['the candidate is farther away than the largest Energy Converter range of the group', c => c.candidate.id + ' is ' + uu(c.distToCandidate) + ' away; largest converter range ' + uu(Math.max(0, ...weaponsOf(c.group).filter(w => (WEAPONS[w.weapon] || {}).civilian).map(w => WEAPONS[w.weapon].maxRange)))],
   'obj.distance': ['distance to the candidate', c => c.candidate.id + ' is ' + uu(c.distToCandidate) + ' from the craft'],
+  'obj.danger': ['danger from the enemies near the candidate: their damage before they fall to ' + pct(DANGER_ENERGY_FLOOR) + ' energy, from ' + pct(DANGER_LOW) + ' of our max shield (0) to ' + DANGER_HIGH + ' x our shield + hull (1)', c => {
+    const d = c.dangerOn(c.candidate);
+    return 'enemies within ' + uu(c.candidate.dist) + ' of ' + c.candidate.id + ': ' + (d.foes.map(f => f.id + ' ' + Math.round(f.damage)).join(', ') || 'none') + '; their damage ' + Math.round(d.damage) + '; our shield ' + Math.round(d.shield) + ' (max ' + d.max + ') + hull ' + Math.round(d.hp) + '; scale runs from ' + Math.round(d.lo) + ' (0) to ' + Math.round(d.hi) + ' (1)';
+  }],
+  'craft.shieldHigh': ['the shield is above ' + pct(CONST.highShield) + ' of its maximum', c => 'shield ' + (c.craft.shieldFraction == null ? 'none' : pct(c.craft.shieldFraction))],
+  'group.isArmed': ['the weapon group has at least one real weapon (not an energy converter)', c => 'group ' + c.group.id + ' armed: ' + yn(c.group.isArmed)],
+  'group.orderedOnGoalTarget': ['the group already targets the goal\'s target or has an order for it queued', c => c.goalTarget ? 'goal target ' + c.goalTarget.id + '; group target ' + (c.group.target || 'none') + '; queued: ' + (c.group.queuedTargets.join(', ') || 'none') : 'the goal chose no target'],
+  'group.slowerGroupNotOnTarget': ['another armed group with a longer aim time is not yet on the goal\'s target (slowest to aim are ordered first)', c => c.goalTarget ? 'slower groups still to order: ' + yn(c.group.slowerGroupNotOnTarget) : 'the goal chose no target'],
+  'obj.shipCostRatio': ['ship cost of the candidate (hull and components) divided by the ship cost of this craft', c => c.candidate.id + ' costs ' + c.candidate.shipCost + ', this craft ' + c.craft.shipCost + ' (ratio ' + fx(c.candidate.shipCost / c.craft.shipCost) + ')'],
+  'obj.reachOvershoot': ['how far the candidate is beyond the longest weapon range of this craft, in half evaluation radii (0 = within reach)', c => c.candidate.id + ' is ' + uu(c.distToCandidate) + ' away; longest weapon range ' + uu(c.craft.maxWeaponRange) + '; half evaluation radius ' + uu(0.5 * c.radius)],
+  'obj.killChance': ['estimated chance to destroy the candidate with every weapon of this craft in ' + KILL_ESTIMATE_SECONDS + ' s from the preferred range', c => c.candidate.id + ': ' + pct(c.killChanceOn(c.candidate)) + ' from ' + uu(c.craft.taskRange) + ' (energy, aim time and cooldown included)'],
   'obj.hullCost': ['cost of the candidate\'s hull', c => c.candidate.id + ' is a ' + c.candidate.hull + ' (cost ' + c.candidate.hullCost + ')'],
   'obj.hitChanceFromMe': ['this weapon group\'s hit chance on the candidate', c => 'weapon model at ' + uu(c.distToCandidate) + ', limited by the visibility of ' + c.candidate.id],
   'obj.shotMeWithin': ['the candidate shot at this craft recently', (c, a) => 'looking back ' + a.window + ' s at shots by ' + c.candidate.id],
@@ -1267,7 +1346,7 @@ const INPUT_INFO = {
   'craft.inCover': ['the craft is under cover', c => 'in an asteroid field: ' + yn(c.craft.inAsteroidField)],
   'craft.groups.allHaveTargets': ['every weapon group has a target', c => c.craft.groupTargets || 'no weapon group'],
   'craft.intelligence': ['intelligence of the craft', c => 'craft stat ' + c.craft.intelligence],
-  'craft.preferenceForDanger': ['preference for danger of the craft', c => 'craft stat ' + c.craft.preferenceForDanger],
+  'craft.powerManagementAutonomy': ['power management autonomy of the craft (-1 to +1)', c => 'craft stat ' + c.craft.powerManagementAutonomy],
   'craft.opportunism': ['opportunism of the craft', c => 'craft stat ' + c.craft.opportunism],
   'craft.caution': ['caution of the craft (0 to 3)', c => 'craft stat ' + c.craft.caution],
   'craft.aggression': ['aggression of the craft (0 to 3)', c => 'craft stat ' + c.craft.aggression],
@@ -1380,9 +1459,36 @@ const FACTOR_KINDS = {
   },
   curveOf(f, ctx, { add, subj }) {
     const m = readInput(f.input, f.args, ctx), why = Object.assign(inputWhy(f.input, f.args, ctx), { points: f.points, x: m });
+    let by = null;
+    if (f.scaleBy) { by = readInput(f.scaleBy, null, ctx); why.by = by; why.scaleBy = inputWhy(f.scaleBy, null, ctx).meaning; }
     if (m == null && f.whenMissing != null) add(f.whenMissing, Object.assign({ metric: null, note: 'no value to read: using the value for "missing"' }, subj), why);
     else if (m == null) add(0, Object.assign({ na: true, note: 'no value to read' }, subj), why);
-    else add(curve(f.points, m), Object.assign({ metric: m }, subj), why);
+    else add(curve(f.points, m) * (by != null ? by : 1), Object.assign({ metric: m }, subj), why);
+  },
+  // Every object of the set is scored with ALL the nested factors (each with obj.* inputs, like a candidate); only the best total counts.
+  // The lines of the best object are added as they are; one extra line of value 0 names it and lists every candidate's total. Ties go to the first in list order.
+  bestOf(f, ctx, { add }) {
+    const objs = queryObjects(f.query, ctx), scored = objs.map(o => {
+      const lines = evaluate(f.factors, Object.assign({}, ctx, { candidate: o, distToCandidate: dist(ctx.craft.pos, o.pos), subjectId: o.id }));
+      return { o, lines, total: sumLines(lines) };
+    });
+    if (!scored.length) return;
+    const best = scored.reduce((b, x) => (x.total > b.total + EPS ? x : b), scored[0]);
+    if (ctx.collect) ctx.collect.push({ id: f.id, label: f.label, candidates: scored.map(x => ({ id: x.o.id, dist: dist(ctx.craft.pos, x.o.pos), total: x.total, best: x === best,
+      lines: x.lines.map(l => ({ label: l.label, value: l.value, metric: l.metric != null ? l.metric : null, na: !!l.na })) })) });   // kept in the trace so the Goals panel can list every evaluated target
+    add(0, { label: f.label + ': ' + best.o.id + ' (' + scored.length + ' candidate' + (scored.length === 1 ? '' : 's') + ')', objectId: best.o.id, dist: dist(ctx.craft.pos, best.o.pos) },
+      { kind: 'fixed', text: 'Every enemy in the radius is scored with the factors below; the best one gives the score of this goal. Totals: ' + scored.map(x => x.o.id + ' ' + fx(x.total)).join(', ') + '. Best: ' + best.o.id + '.' });
+    for (const l of best.lines) { const { value, why, factorId, ...rest } = l; add(value, Object.assign(rest, { factorId: f.id + '.' + factorId }), why); }
+  },
+  // One line per object of the set: a curve over a number about that object (an obj.* input), optionally times a craft stat (scaleBy).
+  curveOfEach(f, ctx, { add }) {
+    for (const o of queryObjects(f.query, ctx)) {
+      const sub = Object.assign({}, ctx, { candidate: o, distToCandidate: dist(ctx.craft.pos, o.pos) }), m = readInput(f.input, f.args, sub);
+      if (m == null) continue;
+      let v = curve(f.points, m), by = null;
+      if (f.scaleBy) { by = readInput(f.scaleBy, null, ctx); v *= by; }
+      add(v, { objectId: o.id, dist: sub.distToCandidate, metric: m }, Object.assign(inputWhy(f.input, f.args, sub), { query: f.query, points: f.points, x: m, who: o.id, by, scaleBy: f.scaleBy ? inputWhy(f.scaleBy, null, ctx).meaning : null }));
+    }
   },
   valueFrom(f, ctx, { add, subj }) {
     const x = readInput(f.input, f.args, ctx), scale = f.scale != null ? f.scale : 1;
@@ -1406,7 +1512,7 @@ function evaluate(factors, ctx) {
     const from = out.length;
     lookup(FACTOR_KINDS, f.kind, 'factor kind')(f, ctx, { add, subj, origin });
     const total = sumLines(out.slice(from));   // a per-object factor is capped on its sum, shown as its own line
-    if (capped && !UNCAPPED_FACTORS.has(f.id) && Math.abs(total) > MAX_FACTOR) add(Math.sign(total) * MAX_FACTOR - total, { label: f.label + ' (capped at ' + MAX_FACTOR + ')' }, { kind: 'cap', raw: total, limit: MAX_FACTOR });
+    if (capped && f.kind !== 'bestOf' && !UNCAPPED_FACTORS.has(f.id) && Math.abs(total) > MAX_FACTOR) add(Math.sign(total) * MAX_FACTOR - total, { label: f.label + ' (capped at ' + MAX_FACTOR + ')' }, { kind: 'cap', raw: total, limit: MAX_FACTOR });
     if (f.weight != null && f.weight !== 1) for (const l of out.slice(from)) { l.value = l.value * f.weight || 0; l.why.weight = f.weight; }
   }
   return out;
@@ -1556,6 +1662,19 @@ const ACTIONS = {
     const point = keepOnMap([a[0] + (d === 1 && a[0] === e[0] && a[1] === e[1] ? 1 : e[0] - a[0]) * k, a[1] + (e[1] - a[1]) * k]);
     return { kind: 'marker', items: [], bestId: null, score: 0, vetoed: false, vetoReason: '', instant: true,
       payload: { kind: 'marker', markerType: 'interception', point, range: CONST.interceptMarkerRange, lifetime: CONST.interceptMarkerLifetime, value: i.asset.cost, assignees: [i.asset.id], targetId: i.asset.id } }; } },
+  // Hunt down: movement and attack orders on the target the goal chose (ctx.goalTarget). Neither samples anything, so neither draws random numbers.
+  moveToPreferredRange: { component: 'hull', plan: (task, ctx) => {
+    const t = ctx.goalTarget, veto = why => ({ kind: 'hold', items: [], bestId: null, score: 0, vetoed: true, vetoReason: why, payload: null });
+    if (!t) return veto('the goal chose no target');
+    const range = ctx.craft.taskRange, d = dist(ctx.craft.pos, t.pos);
+    if (Math.abs(d - range) < HUNT_RANGE_TOLERANCE) return veto('already at the preferred range from ' + t.id);
+    const point = keepOnMap(d ? [0, 1].map(i => t.pos[i] + (ctx.craft.pos[i] - t.pos[i]) * range / d) : [t.pos[0] + range, t.pos[1]]);   // too far: closer; too close: straight away from it
+    return { kind: 'move', items: [], bestId: t.id, score: 0, vetoed: false, vetoReason: '', instant: true, payload: { kind: 'move', point } }; } },
+  attackGoalTarget: { component: 'weaponGroup', plan: (task, ctx) => {
+    const t = ctx.goalTarget;
+    if (!t) return { kind: 'candidates', items: [], bestId: null, score: 0, vetoed: true, vetoReason: 'the goal chose no target', payload: null };
+    return { kind: 'candidates', items: [], bestId: t.id, score: 0, vetoed: false, vetoReason: '', instant: true,
+      payload: { kind: 'attack', groupId: ctx.group.id, targetId: t.id, range: ctx.craft.taskRange } }; } },
   moveToPowerDraw: { component: 'hull', plan: (task, ctx) => {
     const m = nearestPowerSource(ctx);
     if (!m) return { kind: 'hold', items: [], bestId: null, score: 0, vetoed: true, vetoReason: 'no power draw area in reach', payload: null };
@@ -1570,7 +1689,59 @@ const getList = (craft, comp) => craft.tasks[comp] || (craft.tasks[comp] = []);
 const refreshStates = craft => { for (const k of Object.keys(craft.tasks)) craft.tasks[k].forEach((t, i) => { t.state = i === 0 ? 'running' : 'waiting'; }); };
 
 const hitChanceOnCraft = (world, from, target, weapon) => hitChanceAt(dist(from.pos, target.pos), WEAPONS[weapon || 'smallCannon'], visibilityOf(world, target));
+// Kill chance estimate (Combat: Advanced, Hunt down): could this craft destroy the target if it fired all its weapons at it for KILL_ESTIMATE_SECONDS,
+// standing at its preferred range? Nothing is simulated and no random number is drawn.
+//   shots per weapon: it aims once (aim time), then fires every cooldown; hit chance per weapon at the preferred range against the target's visibility.
+//   energy: the shots are paid from the craft's energy now plus its generation minus the upkeep of its parts over the same time; if that is not enough,
+//           every weapon fires proportionally fewer shots (none when the balance is negative).
+//   target: hull points plus the shield points it has now (a shield does not recharge while it is being hit; no deflection limit is applied).
+//   chance: total damage is the sum of hits, each weapon a binomial; the chance that it reaches the target's points comes from a normal approximation.
+const normalCdf = z => {   // Abramowitz and Stegun 7.1.26
+  const x = Math.abs(z) / Math.SQRT2, t = 1 / (1 + 0.3275911 * x);
+  const erf = 1 - (((((1.061405429 * t - 1.453152027) * t) + 1.421413741) * t - 0.284496736) * t + 0.254829592) * t * Math.exp(-x * x);
+  return 0.5 * (1 + (z < 0 ? -erf : erf));
+};
+function killChanceEstimate(world, craft, target) {
+  const T = KILL_ESTIMATE_SECONDS, range = preferredRangeOf(craft), vis = visibilityOf(world, target);
+  const ws = craft.groups.flatMap(weaponsOf).filter(w => !isCivilian(w)).map(w => WEAPONS[w.weapon]);
+  if (!ws.length || target.hp <= 0) return ws.length ? 1 : 0;
+  const shots = ws.map(w => T >= w.aimTime ? Math.floor((T - w.aimTime) / Math.max(w.fireInterval, 0.1)) + 1 : 0);
+  if (!world.noEnergy) {
+    const upkeep = craft.groups.flatMap(weaponsOf).filter(w => !w.disabled).reduce((n, w) => n + (WEAPONS[w.weapon].energyUpkeep || 0), 0)
+      + craft.shields.filter(x => !x.disabled).reduce((n, x) => n + (SHIELDS[x.id].energyUpkeep || 0), 0);
+    const available = craft.energy + (modulesSum(craft, 'generation') - upkeep) * T, need = ws.reduce((n, w, i) => n + shots[i] * (w.shotEnergy || 0), 0);
+    if (need > available) { const k = Math.max(0, available) / need; for (let i = 0; i < shots.length; i++) shots[i] *= k; }
+  }
+  const pool = target.hp + (isOffline(world, target) ? 0 : Math.min(target.shield || 0, shieldStats(target.shields).max));
+  let mean = 0, variance = 0;
+  ws.forEach((w, i) => { const p = hitChanceAt(range, w, vis); mean += shots[i] * p * w.damage; variance += shots[i] * p * (1 - p) * w.damage * w.damage; });
+  if (mean <= 0) return 0;
+  if (variance <= 0) return mean >= pool ? 1 : 0;
+  return Math.max(0, Math.min(1, 1 - normalCdf((pool - mean) / Math.sqrt(variance))));
+}
 
+// Hunt down, Danger. Damage an enemy could output before its energy falls to DANGER_ENERGY_FLOOR (20 %) of its maximum, firing every enabled weapon continuously:
+// damage per second x time. The time is the usable energy over the net drain (shots + upkeep of all enabled parts - generation), at most KILL_ESTIMATE_SECONDS (a craft whose
+// generation covers the drain never runs down, so the horizon applies). No hit chance is applied (raw firepower); an offline craft or one at or below 20 % does 0.
+function damagePotential(world, c) {
+  if (isOffline(world, c)) return 0;
+  const ws = c.groups.flatMap(weaponsOf).filter(w => !w.disabled && !isCivilian(w)).map(w => WEAPONS[w.weapon]);
+  if (!ws.length) return 0;
+  const per = w => Math.max(w.fireInterval, 0.1), rate = ws.reduce((n, w) => n + w.damage / per(w), 0);
+  if (world.noEnergy) return rate * KILL_ESTIMATE_SECONDS;
+  const usable = c.energy - DANGER_ENERGY_FLOOR * energyMaxOf(c);
+  if (usable <= 0) return 0;
+  const drain = ws.reduce((n, w) => n + (w.shotEnergy || 0) / per(w), 0) + energyUse(world, c) - modulesSum(c, 'generation');
+  return rate * (drain > 0 ? Math.min(KILL_ESTIMATE_SECONDS, usable / drain) : KILL_ESTIMATE_SECONDS);
+}
+// Danger of a target: the enemies (of the snapshot) within our distance to the target of the target, summed damage, against our shield + hull.
+function dangerEstimate(world, craft, cand, enemies) {
+  const d = dist(craft.pos, cand.pos), max = shieldStats(craft.shields).max, shield = isOffline(world, craft) ? 0 : Math.min(craft.shield || 0, max);
+  const foes = enemies.filter(e => dist(e.pos, cand.pos) <= d).map(e => { const o = findCraft(world, e.id); return { id: e.id, damage: o ? damagePotential(world, o) : 0 }; });
+  const damage = foes.reduce((n, f) => n + f.damage, 0), lo = DANGER_LOW * max, hi = DANGER_HIGH * (shield + craft.hp);
+  const ratio = hi > lo ? Math.max(0, Math.min(1, (damage - lo) / (hi - lo))) : (damage > lo ? 1 : 0);
+  return { ratio, damage, lo, hi, shield, max, hp: craft.hp, foes };
+}
 // Impulsiveness, 0 to 100. A missing or unreadable value means the default for new crafts.
 const toImpulsive = v => Math.max(0, Math.min(100, v == null || v === '' || !Number.isFinite(+v) ? CONST.impulsive : +v));
 // The random part of one goal or task evaluation, uniform in [-impulsive, +impulsive]. At 0 nothing is drawn and no line is added.
@@ -1579,7 +1750,7 @@ function addImpulse(lines, craft, world) {
   if (range > 0) lines.push({ factorId: 'impulse', label: 'Impulsiveness', value: Math.round((world.random() * 2 - 1) * range * 100) / 100, why: { kind: 'impulse', range } });
   return lines;
 }
-// Test and scenario helper. def: { id, side, hull, pos, radius?, intelligence?, preferredRange?, preferenceForDanger?, opportunism?,
+// Test and scenario helper. def: { id, side, hull, pos, radius?, intelligence?, preferredRange?, powerManagementAutonomy? (-1 to +1, default 0), opportunism?,
 // caution? (0 to 3, default 1), aggression? (0 to 3, default 1), overguarding? (-1 to 5, default 1), highValueThreshold? (default 500),
 // movementOrders?: n, attackOrders?: n (placeholder running tasks so the craft counts as moving or attacking),
 // groups?: [{ id, target?, firing?, allFiring?, hitChances?: { enemyId: 0..1 } | hitChanceOn?: id => 0..1 }] }
@@ -1600,7 +1771,7 @@ function addCraft(world, def) {
   const hull = HULLS[def.hull];
   if (!hull) throw new Error('unknown hull ' + def.hull);
   const craft = Object.assign({ role: DEFAULT_ROLE, side: 'A', pos: [0, 0], intelligence: ((ROLES[def.role || DEFAULT_ROLE] || {}).intelligence != null ? ROLES[def.role || DEFAULT_ROLE].intelligence : CONST.intelligence), preferredRange: 500,
-    preferenceForDanger: 0, opportunism: 1, caution: 1, aggression: 1, overguarding: 1, highValueThreshold: 500, inAsteroidField: false, hp: hull.hp, nextThinkTick: Infinity }, def);
+    powerManagementAutonomy: 0, opportunism: 1, caution: 1, aggression: 1, overguarding: 1, highValueThreshold: 500, inAsteroidField: false, hp: hull.hp, nextThinkTick: Infinity }, def);
   craft.impulsive = toImpulsive(craft.impulsive);
   craft.pos = craft.pos.slice();   // movement replaces the array; never alias scenario data
   craft.assumedEnemyPos = craft.assumedEnemyPos != null ? craft.assumedEnemyPos.slice() : assumedEnemyPoint(world.seed, craft.id, craft.side);   // a fixture may give its own
@@ -1717,6 +1888,8 @@ function buildSnapshot(craft, world) {
   const radius = craft.radius != null ? craft.radius : ROLES[craft.role].roleEvaluationRadius;
   const sideOf = id => { const c = world.crafts.find(x => x.id === id); return c ? c.side : null; };
   const shotWithin = (pred, sec) => world.shots.some(s => pred(s) && (world.tick - s.tick) * CONST.tickSeconds <= sec);
+  const dangerCache = new Map();   // danger estimates of this snapshot, one per enemy
+  const killCache = new Map();   // kill chance estimates of this snapshot, one per enemy
   const near = world.crafts.filter(o => o !== craft && dist(o.pos, craft.pos) <= radius).map(o => {
     const h = HULLS[o.hull];
     const obj = { id: o.id, side: o.side, hull: o.hull, hullCost: h.cost, dangerLarge: h.dangerLarge, pos: o.pos, dist: dist(o.pos, craft.pos) };
@@ -1734,7 +1907,7 @@ function buildSnapshot(craft, world) {
   const lists = Object.keys(craft.tasks).map(k => craft.tasks[k]);
   const NC = allyClusters(world, craft);   // all evaluated ally clusters; needAlly is the chosen one
   const view = { id: craft.id, pos: craft.pos, assumedEnemyPos: craft.assumedEnemyPos, intelligence: craft.intelligence, preferredRange: craft.preferredRange, standoffRange: standoffOf(craft), taskRange: preferredRangeOf(craft),
-    preferenceForDanger: craft.preferenceForDanger, opportunism: craft.opportunism, caution: craft.caution, aggression: craft.aggression, overguarding: craft.overguarding, highValueThreshold: craft.highValueThreshold, shipCost: shipCostOf(craft),
+    powerManagementAutonomy: craft.powerManagementAutonomy, opportunism: craft.opportunism, caution: craft.caution, aggression: craft.aggression, overguarding: craft.overguarding, highValueThreshold: craft.highValueThreshold, shipCost: shipCostOf(craft),
     guard: guardEvaluation(world, craft, allies), inAsteroidField: craft.inAsteroidField,
     hasMovementOrder: craft.tasks.hull.length > 0, hpFraction: craft.hp / HULLS[craft.hull].hp,
     energyFraction: craft.energy / energyMaxOf(craft), recharging: !!craft.recharging,
@@ -1771,6 +1944,8 @@ function buildSnapshot(craft, world) {
     groupTargets: craft.groups.map(g => g.id + ': ' + (g.target != null ? g.target : 'no target')).join('; ') });
   return { ownStrength: own, foeStrength: foe, noDanger: !!world.noDanger, noEnergy: !!world.noEnergy, odds, focus, allyCentroid, rally, craft: view, radius, enemies, allies, crafts: near, markers: knownMarkers(world, craft, radius), ref, distToRef: ref ? ref.dist : null, point: null, tick: world.tick,
     hitChanceWith: (weapon, cand) => { const t = findCraft(world, cand.id); return t ? hitChanceOnCraft(world, craft, t, weapon) : 0; },
+    killChanceOn: cand => { if (!killCache.has(cand.id)) { const t = findCraft(world, cand.id); killCache.set(cand.id, t ? killChanceEstimate(world, craft, t) : 0); } return killCache.get(cand.id); },
+    dangerOn: cand => { if (!dangerCache.has(cand.id)) dangerCache.set(cand.id, dangerEstimate(world, craft, cand, enemies)); return dangerCache.get(cand.id); },
     enemiesAroundRef: r => (ref ? enemies.filter(e => dist(e.pos, ref.pos) <= r).length : 0) };
 }
 
@@ -1810,6 +1985,10 @@ function bestTargetOrdered(def, ctx) {
   g.orderNote = top ? 'top-scoring enemy ' + top.id + ' (' + fx(top.score) + '); already targeted or queued by this group: ' + ([...ordered].join(', ') || 'none') : 'no enemy in the radius';
   return scored.some(x => ordered.has(x.id) && x.score > max - EPS);
 }
+// Hunt down: a group is held back while an armed group with a longer aim time is not yet on the goal's target (target or queued order), so the slowest to aim are ordered first.
+const groupAimTime = g => Math.max(0, ...weaponsOf(g).filter(w => !isCivilian(w) && !w.disabled).map(w => WEAPONS[w.weapon].aimTime));
+const groupOnTarget = (craft, g, id) => g.target === id || getList(craft, 'weaponGroup:' + g.id).some(t => t.payload && t.payload.targetId === id);
+const slowerGroupWaiting = (craft, group, target) => !!target && craft.groups.some(o => o !== group && groupAimTime(o) > groupAimTime(group) && !groupOnTarget(craft, o, target.id));
 // Evaluates one task (for weaponGroup tasks: once per group of the craft, D5/T24) and returns a trace entry.
 // Random stream for observer-only evaluation: it never advances the world's own stream, so runs stay identical.
 const sideStream = (craft, world) => Object.assign(makeWorld((world.seed * 7919 + world.tick * 31 + [...craft.id].reduce((n, ch) => n + ch.charCodeAt(0), 0)) | 0), { injectedPoints: world.injectedPoints });
@@ -1824,7 +2003,8 @@ function evaluateTask(craft, def, ctx, world, group, onTie) {
     hitChanceOn: cand => group.hitChanceOn(cand.id),
     // lowest hit chance of the group's weapons on the candidate (the least accurate weapon decides)
     minHitChanceOn: cand => Math.min(group.hitChanceOn(cand.id), ...(group.extra || []).filter(w => !isCivilian(w)).map(w => ctx.hitChanceWith(w.weapon, cand))),
-    queuedTargets: getList(craft, component).map(t => t.payload && t.payload.targetId).filter(x => x != null) } });
+    queuedTargets: getList(craft, component).map(t => t.payload && t.payload.targetId).filter(x => x != null),
+    isArmed: weaponsOf(group).some(w => !isCivilian(w)), slowerGroupNotOnTarget: slowerGroupWaiting(craft, group, ctx.goalTarget) } });
   if (group && group.target != null && def.action.candidateFactors) tctx.group.betterTargetGap = betterTargetGap(def, tctx);
   if (group && def.action.candidateFactors) tctx.group.bestTargetOrdered = bestTargetOrdered(def, tctx);
   e.contributions = addImpulse(evaluate(def.factors, tctx), craft, world);
@@ -1866,12 +2046,15 @@ function thinkCycle(craft, world) {
     goals: [], winnerGoalId: null, tasks: [], inactive: [], placed: null, events: [], draws: 0 };
   const ev = (type, extra) => trace.events.push(Object.assign({ type }, extra));
   const tie = level => t => ev('TieDraw', Object.assign({ level }, t));
+  // The target a goal chose (its best "Best target" candidate), as the snapshot object; tasks of that goal read it as ctx.goalTarget.
+  const goalTargetOf = id => { const set = ((trace.goals.find(x => x.id === id) || {}).targets || [])[0], b = set && set.candidates.find(c => c.best); return b ? ctx.enemies.find(e => e.id === b.id) || null : null; };
   const finish = () => {
     trace.draws = world.draws - draws0;
     const side = sideStream(craft, world), seen = new Set(trace.tasks.map(t => t.id));
     for (const g of roleGoals(role)) for (const tid of GOALS[g].tasks) {
       if (seen.has(tid)) continue;
       seen.add(tid);
+      ctx.goalTarget = goalTargetOf(g);
       for (const e of tasksFor(TASKS[tid], side, () => {})) trace.inactive.push(Object.assign(e, { status: 'inactive', goalId: g }));
     }
     return trace;
@@ -1885,8 +2068,11 @@ function thinkCycle(craft, world) {
 
   const goals = roleGoals(role).map(id => lookup(GOALS, id, 'goal'));
   for (const g of goals) {
+    const collect = []; ctx.collect = collect;
     const contributions = addImpulse(evaluate(g.factors, ctx), craft, world), score = sumLines(contributions);
+    ctx.collect = null;
     const entry = { id: g.id, contributions, score, eligible: score > CONST.goalMinScore };
+    if (collect.length) entry.targets = collect;
     if (CLUSTER_GOALS.includes(g.id)) entry.clusters = clusterRows(g, ctx);
     trace.goals.push(entry);
   }
@@ -1895,6 +2081,7 @@ function thinkCycle(craft, world) {
   if (!eligible.length) return finish();
   const winner = pickBest(eligible, world, tie('goal'));
   trace.winnerGoalId = winner.id;
+  ctx.goalTarget = goalTargetOf(winner.id);
 
   const goal = GOALS[winner.id];   // only the winner's tasks compete; the rest are scored for the observer in finish()
   for (const tid of goal.tasks) {
@@ -2155,17 +2342,17 @@ const runTicks = (world, n) => { for (let i = 0; i < n; i++) stepTick(world); };
 // ==== SECTION: FIXTURES ==== (step 4a)
 // Scenarios as plain data. cycles[i].patch is merged (shallow, per craft id) into the craft definitions of that cycle;
 // injectedPoints replace the random sample draws.
-// Scenario C (step 11a): 3 against 3, Scout role, one weapon group each. Positions, preferredRange and preferenceForDanger come from a
+// Scenario C (step 11a): 3 against 3, Scout role, one weapon group each. Positions and preferredRange come from a
 // layout stream of their own (seed + 1000003), so the world's random stream (thinking offsets, ties, hits) starts untouched.
 // [ASSUMED] side A starts in the west half and side B in the east half of the map (x 300 to 2300 u from the centre line), y anywhere in +-2300 u:
 // fully random positions on the 5000 u map often put the sides further apart than anything a craft evaluates (radius 1000).
-// [ASSUMED] preferredRange 150 to 350 in steps of 50, preferenceForDanger -2 to +2 in steps of 0.5, hulls Firefly, Firefly, Mole per side.
+// [ASSUMED] preferredRange 150 to 350 in steps of 50, hulls Firefly, Firefly, Mole per side.
 function generateSkirmish(seed) {
   const lw = makeWorld((seed | 0) + 1000003), r = () => lw.random(), defs = [];
   for (const side of ['A', 'B']) ['Firefly', 'Firefly', 'Mole'].forEach((hull, i) => {
     const x = (200 + 1300 * r()) * (side === 'A' ? -1 : 1), y = -1500 + 3000 * r();
     defs.push({ id: side + (i + 1), side, hull, pos: [Math.round(x), Math.round(y)], radius: CONST.skirmishRadius,
-      preferredRange: 150 + 50 * Math.floor(r() * 5), preferenceForDanger: -2 + 0.5 * Math.floor(r() * 9),
+      preferredRange: 150 + 50 * Math.floor(r() * 5), unusedDraw: r(),   // the removed preference for danger drew here; the draw stays so seeds keep their layout
       modules: ['smallReactor'], groups: [{ id: 'G1', target: null, firing: false }] });
   });
   return defs;
@@ -2177,7 +2364,7 @@ function generateFleets(seed) {
   for (const [side, frontline] of [['A', 4], ['B', 3]]) for (let i = 0; i < 5; i++) {
     const x = (400 + 500 * r()) * (side === 'A' ? -1 : 1), y = -600 + 1200 * r();
     defs.push({ id: side + (i + 1), side, hull: i ? 'Firefly' : 'Mole', role: i < frontline ? 'frontline' : 'scout', pos: [Math.round(x), Math.round(y)],
-      preferredRange: 150 + 50 * Math.floor(r() * 5), preferenceForDanger: -2 + 0.5 * Math.floor(r() * 9),
+      preferredRange: 150 + 50 * Math.floor(r() * 5), unusedDraw: r(),   // the removed preference for danger drew here; the draw stays so seeds keep their layout
       shields: i ? [] : ['smallShield'], modules: ['smallReactor'], groups: [{ id: 'G1', target: null, firing: false }] });
   }
   return defs;
@@ -2253,7 +2440,7 @@ function energyCombatLayout() {
 // Scenario K: the shared energy combat layout (positions, ids, roles) with (c1) parts. A1 is moved to (-1500, -1500) and A6 to (-1500, 1500).
 // Mole: (c1) Cannon + (c1) Medium Cannon (exterior 3 of 4), (c1) Shield (2) + (c1) Reactor (1) + 2 (c1) Batteries (interior 5 of 5).
 // Generator Bastion: 2 Energy Converters (exterior 4 of 7), 1 (c2) Reactor (4 slots) + 4 (c1) Batteries (interior 8 of 8).
-// Delivery Bastion: 2 Energy Converters (exterior 4 of 7), 8 (c1) Batteries (interior 8 of 8).
+// Delivery Bastion: 2 Energy Converters (exterior 4 of 7), 5 (c1) Batteries + 1 (c2) Battery (3 slots) (interior 8 of 8).
 function generateEnergyCombatReactors(seed, sideAIntelligence) {   // sideAIntelligence: intelligence of the side A Moles; undefined = the default (20)
   const moved = { A1: [-1500, -1500], A6: [-1500, 1500] };   // scenario K: A1 and A6 stand further in than the shared layout puts them (y = -/+2300)
   const conv = () => [ { id: 'G1', weapon: 'energyConverter', zone: 'exterior' }, { id: 'G2', weapon: 'energyConverter', zone: 'exterior' } ];
@@ -2261,14 +2448,14 @@ function generateEnergyCombatReactors(seed, sideAIntelligence) {   // sideAIntel
     ? { shields: ['c1Shield'], modules: ['c1Reactor', 'c1Battery', 'c1Battery'], groups: [ { id: 'G1', weapon: 'c1Cannon', zone: 'exterior' }, { id: 'G2', weapon: 'c1MediumCannon', zone: 'exterior' } ] }
     : d.role === 'supplyGenerator'
       ? { shields: [], modules: ['c2Reactor', ...Array(4).fill('c1Battery')], groups: conv() }
-      : { shields: [], modules: Array(8).fill('c1Battery'), groups: conv() }));
+      : { shields: [], modules: [...Array(5).fill('c1Battery'), 'c2Battery'], groups: conv() }));   // 5 (c1) Batteries + 1 (c2) Battery (3 slots) = interior 8 of 8
   // Two more side A Combat: Screening Moles (A7, A8) in the same column (x = -1500) as the other Moles, in the gaps between A1 / A3 and A4 / A6; same parts as the others.
   if (sideAIntelligence != null) for (const d of defs) if (d.side === 'A' && d.hull === 'Mole') d.intelligence = sideAIntelligence;   // scenario K: side A Moles sample 200 points per movement / marker task (default 20)
   const a1 = defs.find(d => d.id === 'A1');
   for (const [id, y] of [['A7', -800], ['A8', 800]]) defs.push(Object.assign({}, a1, { id, pos: [a1.pos[0], y], shields: a1.shields.slice(), modules: a1.modules.slice(), groups: a1.groups.map(g => Object.assign({}, g)) }));
   return defs;
 }
-// A fresh world for one cycle of a scenario. overrides: { craftId: { field: value } } (tests vary preferenceForDanger, opportunism).
+// A fresh world for one cycle of a scenario. overrides: { craftId: { field: value } } (tests vary opportunism).
 function buildScenario(id, cycle, overrides, seed) {   // seed (step 10): optional, replaces the scenario's seed
   const sc = SCENARIOS[id], cy = sc.cycles[cycle || 0], ov = overrides || {};
   const useSeed = seed != null ? seed : sc.seed, world = makeWorld(useSeed);
@@ -2372,7 +2559,8 @@ const AXIS = {
   'point.nearestEnemyDistance': ['close', 'far', 'u'], 'point.pathEnemyDistance': ['close', 'far', 'u'], 'point.nearestAllyDistance': ['close', 'far', 'u'],
   'point.allyCentroidDistance': ['close', 'far', 'u'], 'craft.allyCentroidDistance': ['close', 'far', 'u'],
   'point.relativeRange': ['close', 'far', 'range'], 'craft.focusRange': ['close', 'far', 'range'], 'point.focusRange': ['close', 'far', 'range'], 'craft.referenceTarget.relativeDistance': ['close', 'far', 'range'],
-  'obj.hitChanceFromMe': ['low', 'high', '%'], 'group.hitChance': ['low', 'high', '%'], 'obj.hpFraction': ['badly damaged', 'healthy', '%'], 'craft.hpFraction': ['badly damaged', 'healthy', '%'], 'craft.energyFraction': ['low on energy', 'charged', '%'],
+  'obj.shipCostRatio': ['cheaper than this craft', 'costlier than this craft', 'ratio'], 'obj.reachOvershoot': ['within reach', 'out of reach', ''], 'obj.killChance': ['unlikely kill', 'likely kill', '%'],
+  'obj.hitChanceFromMe': ['low', 'high', '%'], 'obj.danger': ['safe', 'dangerous', ''], 'group.hitChance': ['low', 'high', '%'], 'obj.hpFraction': ['badly damaged', 'healthy', '%'], 'craft.hpFraction': ['badly damaged', 'healthy', '%'], 'craft.energyFraction': ['low on energy', 'charged', '%'],
   'group.betterTargetGap': ['slightly better', 'a lot better', ''], 'craft.odds': ['poor', 'good', '%'], 'point.rallyProgress': ['moving away', 'moving closer', 'u'], 'craft.markerRecency': ['just marked', 'long ago', '%'], 'craft.authority': ['low authority', 'high authority', ''], 'craft.nearestEnemyStandoff': ['close', 'far', 'standoff'], 'point.nearestEnemyStandoff': ['close', 'far', 'standoff'], 'point.pathEnemyStandoff': ['close', 'far', 'standoff'], 'obj.standoffRange': ['close', 'far', 'standoff'], 'safeMarkers': ['inside the area', 'far outside', 'u'], 'positionMarkers': ['inside the area', 'far outside', 'u'], 'craft.positionMarkerBorderDistance': ['inside the area', 'far outside', 'u'], 'point.positionMarkerBorderDistance': ['inside the area', 'far outside', 'u'], 'craft.positionMarkerTimeLeft': ['about to expire', 'just placed', 's'], 'craft.assumedEnemyDistance': ['close', 'far', 'u'], 'point.assumedEnemyDistance': ['close', 'far', 'u'], 'point.advanceProgress': ['moving away', 'moving closer', 'u'], 'point.stepLength': ['short step', 'long step', 'u'],
   'lowPowerAllies': ['close', 'far', 'u'], 'craft.generation': ['low generation', 'high generation', '/s'], 'craft.allyNeed': ['little need', 'great need', ''], 'craft.allyDeliveredBorderDistance': ['close', 'far', 'u'], 'point.needAllyDistance': ['close', 'far', 'u'], 'point.powerDrawDistance': ['close', 'far', 'u'], 'point.safeZoneDistance': ['close', 'far', 'u'], 'obj.energyFraction': ['low on energy', 'charged', '%'], 'obj.energyMax': ['small capacity', 'large capacity', ''], 'obj.hullCost': ['cheap hull', 'costly hull', '']
 };
@@ -2394,7 +2582,7 @@ function curveSides(points) {
 }
 function curveCriteria(f, craft) {
   const [low, high, unit] = AXIS[f.input || f.query] || ['low', 'high', ''];
-  const num = x => unit === 'range' ? Math.round(x * craft.preferredRange) + ' u' : unit === 'standoff' ? Math.round(x * standoffOf(craft)) + ' u' : unit === '%' ? Math.round(x * 100) + ' %' : Math.round(x) + (unit ? ' ' + unit : '');
+  const num = x => unit === 'range' ? Math.round(x * craft.preferredRange) + ' u' : unit === 'standoff' ? Math.round(x * standoffOf(craft)) + ' u' : unit === '%' ? Math.round(x * 100) + ' %' : unit === 'ratio' ? fx(x) + ' x' : Math.round(x) + (unit ? ' ' + unit : '');
   return curveSides(f.points).map(r => {
     let note;
     if (r.from === null && r.to === null) note = Math.abs(f.points[0][1]) >= Math.abs(f.points[f.points.length - 1][1]) ? 'more when ' + low : 'more when ' + high;
@@ -2404,7 +2592,7 @@ function curveCriteria(f, craft) {
     return { sign: r.sign, label: f.label, note };
   });
 }
-const STAT = { 'craft.preferenceForDanger': ['preferenceForDanger', 'preference for danger'], 'craft.opportunism': ['opportunism', 'opportunism'], 'craft.caution': ['caution', 'caution'], 'craft.aggression': ['aggression', 'aggression'], 'craft.overguarding': ['overguarding', 'overguarding'] };
+const STAT = { 'craft.powerManagementAutonomy': ['powerManagementAutonomy', 'power management autonomy'], 'craft.opportunism': ['opportunism', 'opportunism'], 'craft.caution': ['caution', 'caution'], 'craft.aggression': ['aggression', 'aggression'], 'craft.overguarding': ['overguarding', 'overguarding'] };
 const MORE = { 'point.dangerCount': 'more enemies around the target', 'obj.hullCost': 'costlier target' };
 // Rows { sign: 1 | -1 | 0, label, note } for one factor definition.
 function factorCriteria(f, craft) {
@@ -2413,6 +2601,8 @@ function factorCriteria(f, craft) {
   return rows.map(r => Object.assign({}, r, { sign: f.weight ? r.sign : 0, note: [r.note, impactText(f.weight)].filter(Boolean).join('; ') }));
 }
 function formulaCriteria(f, craft) {
+  if (f.kind === 'bestOf') return f.factors.flatMap(x => formulaCriteria(x, craft)).map(r => Object.assign({}, r, { note: [r.note, 'best target counts'].filter(Boolean).join('; ') }));
+  if (f.kind === 'curveOfEach' || (f.kind === 'curveOf' && f.scaleBy)) { const st = STAT[f.scaleBy]; return curveCriteria(f, craft).map(r => st ? Object.assign({}, r, { note: r.note + '; times ' + st[1] + ' ' + craft[st[0]] }) : r); }
   if (f.kind === 'curve' || f.kind === 'curveOf' || f.kind === 'areaCurve') return curveCriteria(f, craft);
   if (f.kind === 'valueFrom') {
     const st = STAT[f.scaleBy], k = st ? craft[st[0]] : 1;
@@ -2505,7 +2695,7 @@ const BOUNDS = { value: 200, goalsPerRole: 8, tasksPerGoal: 8, factors: 16, budg
 const INPUT_ARGS = { 'craft.hasOrder': { component: ['hull', 'weaponGroup'] }, 'craft.hasTask': { task: 'task' },
   'point.dangerCount': { radius: [0, 5000] }, 'obj.shotMeWithin': { window: [0, 600] }, 'obj.shotAlliesWithin': { window: [0, 600] }, 'obj.shotByAllies': { window: [0, 600] } };
 const KIND_KEYS = { flat: ['input', 'args', 'not', 'value', 'showNa'], perObject: ['query', 'value'], countZero: ['query', 'within', 'value'],
-  curve: ['query', 'points'], curveOf: ['input', 'args', 'points', 'whenMissing'], areaCurve: ['query', 'points'], valueFrom: ['input', 'args', 'scale', 'scaleBy'] };
+  curve: ['query', 'points'], curveOf: ['input', 'args', 'points', 'whenMissing', 'scaleBy'], bestOf: ['query', 'factors'], areaCurve: ['query', 'points'], curveOfEach: ['query', 'input', 'args', 'points', 'scaleBy'], valueFrom: ['input', 'args', 'scale', 'scaleBy'] };
 const has = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
 const isObj = o => !!o && typeof o === 'object' && !Array.isArray(o);
 const stable = v => Array.isArray(v) ? '[' + v.map(stable).join() + ']' : isObj(v) ? '{' + Object.keys(v).sort().filter(k => k !== 'origin' && k !== 'pointScoreMode').map(k => JSON.stringify(k) + ':' + stable(v[k])).join() + '}' : JSON.stringify(v);
@@ -2552,17 +2742,22 @@ function validateLibrary(lib) {
       if (f.within != null) num(f.within, w, 0, 100000);
       if (f.scale != null) num(f.scale, w, -limit, limit);
       if (f.whenMissing != null) num(f.whenMissing, w, -limit, limit);
-      if (f.kind === 'curve' || f.kind === 'curveOf' || f.kind === 'areaCurve') {
+      if (f.kind === 'curve' || f.kind === 'curveOf' || f.kind === 'areaCurve' || f.kind === 'curveOfEach') {
         const p = f.points;
         if (!Array.isArray(p) || p.length < 2 || p.length > 16 || !p.every(q => Array.isArray(q) && q.length === 2)) err('V2', w, 'points must be 2 to 16 pairs');
         else p.forEach((q, j) => { num(q[0], w, -100000, 100000); num(q[1], w, -limit, limit); if (j && !(q[0] > p[j - 1][0])) err('V2', w, 'curve x values must increase'); });
+      }
+      if (f.kind === 'bestOf') {
+        if (!Array.isArray(f.factors) || !f.factors.length) err('V6', w, 'bestOf needs at least one factor');
+        else if (f.factors.some(x => isObj(x) && x.kind === 'bestOf')) err('V2', w, 'bestOf cannot be nested');
+        else factors(f.factors, Object.assign({}, scope, { at: 'candidate' }), w + ' targets');
       }
       if (KIND_KEYS[f.kind].includes('query')) {
         if (!has(SETS, f.query)) err('V1', w, 'unknown query ' + f.query);
         else if (f.kind === 'areaCurve' && f.query !== 'safeMarkers' && f.query !== 'positionMarkers') err('V2', w, 'areaCurve needs a marker set');
         else if (f.query === 'dangerZonesContainingPoint' && scope.at !== 'point') err('V2', w, f.query + ' needs a sample point');
       }
-      if (KIND_KEYS[f.kind].includes('input')) input(f.input, f.args, f.kind === 'flat' ? 'bool' : 'number', scope, w);
+      if (KIND_KEYS[f.kind].includes('input')) input(f.input, f.args, f.kind === 'flat' ? 'bool' : 'number', f.kind === 'curveOfEach' ? Object.assign({}, scope, { at: 'candidate' }) : scope, w);   // curveOfEach reads obj.* inputs of each object, also in a goal
       if (f.scaleBy != null) input(f.scaleBy, null, 'number', scope, w);
       return true;
     });
@@ -2606,7 +2801,7 @@ function validateLibrary(lib) {
       plan[id] = { n: 6, fs: factors(a.candidateFactors, { task: t, at: 'candidate' }, at + ' candidates') };
     } else keys(a, ['type'], at);
   }
-  const positive = f => f.kind === 'valueFrom' || (Array.isArray(f.points) ? f.points.some(p => p && p[1] > 0) : f.value > 0);
+  const positive = f => f.kind === 'valueFrom' || (f.kind === 'bestOf' && Array.isArray(f.factors) && f.factors.some(x => isObj(x) && positive(x))) || (Array.isArray(f.points) ? f.points.some(p => p && p[1] > 0) : f.value > 0);
   for (const [id, t] of Object.entries(lib.tasks)) {
     const fs = Array.isArray(t.factors) ? t.factors : [];
     if (!fs.some(f => isObj(f) && positive(f))) warn('V11', 'task ' + id, 'can never score above 0');
@@ -2614,11 +2809,12 @@ function validateLibrary(lib) {
   const goalSigs = {};
   for (const [id, g] of Object.entries(lib.goals)) {
     const at = 'goal ' + id, own = factors(g.factors, { task: null, at: 'goal' }, at);
-    keys(g, ['id', 'name', 'origin', 'category', 'factors', 'tasks', 'placeholder'], at);
+    keys(g, ['id', 'name', 'origin', 'category', 'factors', 'tasks', 'placeholder', 'fills'], at);
+    if (g.fills != null && !ALWAYS_GOALS.includes(g.fills)) err('V1', at, 'fills must name an always-present goal (' + ALWAYS_GOALS.join(', ') + ')');
     if (g.category != null && !has(CATEGORIES, g.category)) err('V1', at, 'unknown category ' + g.category);
     if (Array.isArray(g.factors) && !g.factors.length) err('V6', at, 'needs a factor');
     if (own.length && !own.some(positive) && !g.placeholder) warn('V11', at, 'can never score above 0');
-    const sig = stable(g.factors); if (goalSigs[sig] && !g.placeholder) warn('V11', at, 'has the same factors as ' + goalSigs[sig]); goalSigs[sig] = id;
+    const sig = stable(g.factors); if (goalSigs[sig] && !g.placeholder && !g.fills) warn('V11', at, 'has the same factors as ' + goalSigs[sig]); goalSigs[sig] = id;
     let cost = 0;
     for (const tid of g.placeholder && Array.isArray(g.tasks) && !g.tasks.length ? [] : refs(g.tasks, 'tasks', at, BOUNDS.tasksPerGoal)) {
       const t = lib.tasks[tid], p = has(plan, tid) ? plan[tid] : { n: 0, fs: [] };
@@ -2892,7 +3088,9 @@ function explainFormula(l) {
     case 'areaCurve': return { rule: 'Value read from a curve over the distance from ' + w.from + ' to the border of a scouted area (negative = inside), times the marker value. Only the strongest area counts.',
       here: 'Marker ' + w.who + ' (radius ' + uu(w.range) + '): ' + (w.x < 0 ? uu(-w.x) + ' inside' : uu(w.x) + ' outside') + ' its border.', working: curveWorking(w) + '; times marker value ' + fx(w.times) + ' = ' + signed(l.value), graph: true };
     case 'curveOf': return { rule: 'Value read from a curve over: ' + w.meaning + '.', here: w.detail + '.',
-      working: w.x == null ? 'There is no value to read, so the factor adds nothing.' : curveWorking(w), graph: w.x != null };
+      working: w.x == null ? 'There is no value to read, so the factor adds nothing.' : curveWorking(w) + (w.by != null ? '; times ' + w.scaleBy + ' ' + fx(w.by) + ' = ' + signed(l.value) : ''), graph: w.x != null };
+    case 'curveOfEach': return { rule: 'For each ' + set + ': a value read from a curve over ' + w.meaning + (w.scaleBy ? ', then multiplied by ' + w.scaleBy : '') + '.', here: w.detail + '.',
+      working: curveWorking(w) + (w.by != null ? '; times ' + fx(w.by) + ' = ' + signed(l.value) : ''), graph: true };
     case 'valueFrom': return { rule: 'A number multiplied by a fixed scale' + (w.scaleBy ? ' and by ' + w.scaleBy : '') + ': ' + w.meaning + '.', here: w.detail + '.',
       working: fx(w.x) + ' \u00D7 ' + fx(w.scale) + (w.by != null ? ' \u00D7 ' + fx(w.by) : '') + ' = ' + signed(l.value) };
     case 'cluster': { const c = w.cluster;
@@ -2902,6 +3100,12 @@ function explainFormula(l) {
           .concat([{ label: 'Total missing', text: fx(c.missing), total: true }]),
         working: (c.points ? curveWorking(Object.assign({}, w, { x: c.ratio })) + '. ' : '') + (c.delivered && c.delivered.total ? 'Supply delivered reduction ' + signed(c.delivered.total) + (c.delivered.inside ? ' (centre inside a marker)' : ' (' + fx(c.delivered.border) + ' u from the nearest marker border)') + ', so the score is ' + signed(c.value) + '. ' : '') +
           (c.chosen ? 'This cluster is chosen.' : c.chosenId ? 'Not chosen: the cluster around ' + c.chosenId + ' scores higher.' : 'Not chosen: no cluster is missing energy.'), graph: !!c.points }; }
+    case 'targets': { const c = w.cand;
+      return { rule: 'Every enemy in the evaluation radius is scored with all the factors of "' + w.set.label + '" (below). The highest total is the score of this goal; the other targets add nothing. The goal\'s own Impulsiveness roll is not part of a target total.',
+        here: 'Target ' + c.id + ' is ' + uu(c.dist) + ' from the craft. Its factor lines add up to ' + signed(c.total) + '.',
+        list: c.lines.map(x => ({ label: x.label, note: x.metric != null ? fx(x.metric) : '', text: x.na ? 'n/a' : signed(x.value), zero: x.na || x.value === 0 }))
+          .concat([{ label: 'Total', text: signed(c.total), total: true }]),
+        working: c.best ? 'This is the best target, so its total is the score of the goal.' : 'Not chosen: another target has a higher total.' }; }
     case 'cap': return { rule: 'One factor may add or subtract at most ' + w.limit + ' in total.', here: 'The lines of this factor summed to ' + signed(w.raw) + '.',
       working: 'This correction of ' + signed(l.value) + ' brings it back to ' + signed(w.raw + l.value) + '.' };
     case 'impulse': return { rule: 'Every goal and task evaluation gets a random amount from \u2212' + fx(w.range) + ' to +' + fx(w.range) + ' (the craft\'s impulsive stat).',
@@ -3113,6 +3317,17 @@ function clustersHtml(g) {
   return '<div class="muted">Evaluated ship clusters (' + rows.length + ')</div><ul class="lines">' +
     (rows.length ? rows.map(line).join('') : '<li class="muted">no ally in the evaluation radius</li>') + '</ul>';
 }
+// Goals with a bestOf factor (Hunt down): every evaluated target, best score first. Hover or focus a row to see its factor lines and total.
+function targetsHtml(entry) {
+  if (!entry || !GOALS[entry.id] || !GOALS[entry.id].factors.some(f => f.kind === 'bestOf')) return '';
+  if (!entry.targets) return '<div class="muted">Evaluated targets (0)</div><ul class="lines"><li class="muted">no enemy in the evaluation radius</li></ul>';
+  return entry.targets.map(set => {
+    const rows = set.candidates.slice().sort((a, b) => b.total - a.total);
+    const line = c => whyLine({ label: 'Target ' + c.id, objectId: null, dist: null, value: c.total, na: false, metric: null,
+      note: (c.best ? '\u2605 best, ' : '') + Math.round(c.dist) + ' u', why: { kind: 'targets', set, cand: c } });
+    return '<div class="muted">Evaluated targets (' + rows.length + ')</div><ul class="lines">' + rows.map(line).join('') + '</ul>';
+  }).join('');
+}
 function goalsHtml(tr) {
   collecting = inspLines = [];   // the factor lines of the opened goals explain themselves on hover (see wireWhy)
   if (!tr) return '<div class="muted">No decision stored yet.</div>';
@@ -3125,7 +3340,7 @@ function goalsHtml(tr) {
     if (open) h += '<div class="muted">Candidate actions</div><ul class="actions">' + goal.tasks.map(id => '<li class="' + catClass(taskCategory(id)).trim() + '" tabindex="0" data-action="' + esc(id) + '"><span class="actname">' + esc(taskName(id)) + '</span>' + criteriaHtml(id, tr) + '</li>').join('') +
       '</ul><div class="muted">Goal score factors</div><ul class="lines">' + (r.lines.length ? r.lines.map(whyLine).join('') : '<li class="muted">no factor applies</li>') +
       '<li class="total"><span>Total</span><span class="v ' + cls(r.total) + '">' + signed(r.total) + '</span></li></ul>';
-    if (open) h += clustersHtml(tr.goals.find(x => x.id === r.id));
+    if (open) h += clustersHtml(tr.goals.find(x => x.id === r.id)) + targetsHtml(tr.goals.find(x => x.id === r.id));
     return h + '</div>';
   }).join('');
 }
@@ -3341,7 +3556,7 @@ function renderInspector(now) {
       const hull = HULLS[c.hull], row = (k, v) => '<tr><td class="muted">' + k + '</td><td>' + esc(v) + '</td></tr>';
       const groups = c.groups.length ? c.groups.map(g => g.id + ' (' + weaponsOf(g).map(w => WEAPONS[w.weapon].name).join(', ') + '): ' + (g.target != null ? 'target ' + g.target : 'no target') + ', ' + g.hits + ' hits').join('; ') : 'none';
       h = '<h2>' + esc(c.id) + ' \u00B7 ' + esc(HULLS[c.hull].name) + ' (class ' + HULLS[c.hull].class + ') \u00B7 ' + roleSelect(c) + ' <span class="muted">(side ' + esc(c.side) + ')</span></h2>' +
-        '<table class="stats">' + row('intelligence', c.intelligence) + row('preferredRange', c.preferredRange) + row('preferenceForDanger', c.preferenceForDanger) + row('opportunism', c.opportunism) + row('caution (0-3)', c.caution) + row('aggression (0-3)', c.aggression) + row('overguarding (-1 to 5)', c.overguarding) + row('high-value threshold', c.highValueThreshold) + row('ship cost', shipCostOf(c)) + '<tr><td class="muted"><label for="inImpulsive">impulsive (0-100)</label></td><td><input type="number" id="inImpulsive" min="0" max="100" step="1" value="' + c.impulsive + '"></td></tr>' + row('authority', authorityOf(c) + (c.authority == null ? ' (role default)' : '')) +
+        '<table class="stats">' + row('intelligence', c.intelligence) + row('preferredRange', c.preferredRange) + row('power management autonomy (-1 to +1)', c.powerManagementAutonomy) + row('opportunism', c.opportunism) + row('caution (0-3)', c.caution) + row('aggression (0-3)', c.aggression) + row('overguarding (-1 to 5)', c.overguarding) + row('high-value threshold', c.highValueThreshold) + row('ship cost', shipCostOf(c)) + '<tr><td class="muted"><label for="inImpulsive">impulsive (0-100)</label></td><td><input type="number" id="inImpulsive" min="0" max="100" step="1" value="' + c.impulsive + '"></td></tr>' + row('authority', authorityOf(c) + (c.authority == null ? ' (role default)' : '')) +
         row('weapon groups', groups) + row('slots', slotLine(c)) + row('position', c.pos.map(v => v.toFixed(0)).join(', ')) + row('assumed enemy', c.assumedEnemyPos ? c.assumedEnemyPos.map(v => v.toFixed(0)).join(', ') : 'none') + barRow('hull points', +c.hp.toFixed(1) + ' / ' + hull.hp, 'hpfill', c.hp / hull.hp) + '<tr class="energyrow"><td class="muted">energy</td><td>' + esc(Math.floor(c.energy) + ' / ' + energyMaxOf(c) + ' (+' + modulesSum(c, 'generation') + '/s)' + (isOffline(demo.world, c) ? ', OFFLINE ' + Math.ceil((c.offlineUntil - demo.world.tick) * CONST.tickSeconds) + ' s' : '')) + '</td><td class="full"><div class="bar"><div class="energyfill" style="width:' + (100 * clamp(c.energy / energyMaxOf(c), 0, 1)).toFixed(1) + '%"></div></div>' + '</td></tr>' + shieldRow(c) +
         row('visibility', visibilityOf(demo.world, c).toFixed(0) + ' (base ' + hull.visibility + ')') +
         '</table>' +
@@ -3652,14 +3867,47 @@ $('spWeapon').addEventListener('change', () => renderSpawnSlots(''));
 $('spZone').addEventListener('change', () => renderSpawnSlots(''));
 const options = obj => Object.keys(obj).map(k => '<option value="' + k + '">' + esc(obj[k].name || k) + (obj[k].class ? ' (class ' + obj[k].class + ')' : '') + '</option>').join('');
 $('spHull').innerHTML = options(HULLS); $('spRole').innerHTML = options(ROLES);
+// ---- spawn presets: fill the dialog with a typical craft; every field stays editable afterwards and the preset itself is never changed ----
+// The values are those of the crafts of scenario J (see energyCombatLayout and generateEnergyCombatReactors); a field a preset does not name takes the craft default of addCraft.
+const PRESET_BASE = { preferredRange: 500, powerManagementAutonomy: 0, opportunism: 1, caution: 1, aggression: 1, overguarding: 1, highValueThreshold: 500, impulsive: CONST.impulsive, authority: null, inAsteroidField: false };
+const SPAWN_PRESETS = {
+  standardCombat: { name: 'Standard combat (Mole)', hull: 'Mole', role: 'combatDetachment', preferredRange: 400,   // a scenario J Mole: 400 u preferred range
+    mounts: [['c1Cannon', 'exterior'], ['c1MediumCannon', 'exterior'], ['c1Shield', 'interior'], ['c1Reactor', 'interior'], ['c1Battery', 'interior'], ['c1Battery', 'interior']] },
+  generator: { name: 'Generator (Bastion)', hull: 'Bastion', role: 'supplyGenerator',   // the scenario J Supply: Generator Bastion
+    mounts: [['energyConverter', 'exterior'], ['energyConverter', 'exterior'], ['c2Reactor', 'interior'], ['c1Battery', 'interior'], ['c1Battery', 'interior'], ['c1Battery', 'interior'], ['c1Battery', 'interior']] },
+  powerDelivery: { name: 'Power delivery (Bastion)', hull: 'Bastion', role: 'supplyDelivery',   // the scenario J Supply: Delivery Bastion
+    mounts: [['energyConverter', 'exterior'], ['energyConverter', 'exterior'], ...Array(5).fill(['c1Battery', 'interior']), ['c2Battery', 'interior']] },
+  // [ASSUMED] role Combat: Advanced and preferred range 350 u (the c2 Medium Cannon's preferred range); not given.
+  c2DependentBastion: { name: 'c2 Dependent bastion', hull: 'Bastion', role: 'combatAdvanced', preferredRange: 350,   // exterior 3 of 7, interior 8 of 8
+    mounts: [['c2MediumCannon', 'exterior'], ['c1MediumCannon', 'exterior'], ['c1MediumCannon', 'exterior'], ['c1Shield', 'interior'], ['c2Battery', 'interior'], ['c2Battery', 'interior']] },
+  c2IndependentBastion: { name: 'c2 Independent bastion', hull: 'Bastion', role: 'combatAdvanced', preferredRange: 350,   // exterior 2 of 7, interior 8 of 8
+    mounts: [['c2MediumCannon', 'exterior'], ['c2MediumCannon', 'exterior'], ['c2Battery', 'interior'], ['c2Battery', 'interior'], ['c1Reactor', 'interior'], ['c1Reactor', 'interior']] }
+};
+const presetOptions = () => '<option value="">None (custom)</option>' + Object.keys(SPAWN_PRESETS).map(k => '<option value="' + k + '">' + esc(SPAWN_PRESETS[k].name) + '</option>').join('');
+function applySpawnPreset(id) {
+  const p = SPAWN_PRESETS[id]; if (!p) return;
+  const v = Object.assign({}, PRESET_BASE, p), set = (f, val) => { $(f).value = val == null ? '' : val; };
+  $('spHull').value = v.hull; $('spRole').value = v.role;
+  set('spHp', v.hp != null ? v.hp : HULLS[v.hull].hp);
+  if (v.intelligence != null) set('spInt', v.intelligence); else syncSpawnInt();
+  set('spRange', v.preferredRange); set('spPma', v.powerManagementAutonomy); set('spOpp', v.opportunism); set('spCaution', v.caution); set('spAggr', v.aggression);
+  set('spOverg', v.overguarding); set('spHvt', v.highValueThreshold); set('spImpulsive', v.impulsive); set('spAuth', v.authority);
+  $('spAst').checked = !!v.inAsteroidField;
+  let mounts = [], failed = '';
+  for (const [w, z] of v.mounts) { const r = mountWeapon(v.hull, mounts, w, z); if (r.ok) mounts = r.mounts; else failed = r.reason; }
+  spawnMounts = mounts;
+  renderSpawnSlots(failed || 'Preset "' + p.name + '" applied.', !!failed);
+}
 const syncSpawnInt = () => { const r = ROLES[$('spRole').value]; $('spInt').value = r && r.intelligence != null ? r.intelligence : CONST.intelligence; };   // a role's base intelligence fills the field
 $('spRole').addEventListener('change', syncSpawnInt);
+$('spPreset').innerHTML = presetOptions();
+$('spPreset').addEventListener('change', () => applySpawnPreset($('spPreset').value));
 $('spHull').addEventListener('change', () => { $('spHp').value = HULLS[$('spHull').value].hp; refitSpawnMounts(); });
 $('btnSpawn').addEventListener('click', () => {
   if (!needWorld()) return;
   demo.running = false; demo.runStop = null; updatePlayButton();   // the world waits while the craft is configured
   for (const [id, list] of [['spHull', HULLS], ['spRole', ROLES], ['spWeapon', Object.assign({}, WEAPONS, SHIELDS, MODULES)]]) { const was = $(id).value; $(id).innerHTML = options(list); if (list[was]) $(id).value = was; }
-  $('spHp').value = HULLS[$('spHull').value].hp; $('spImpulsive').value = CONST.impulsive; refitSpawnMounts(); $('spawnDlg').showModal();
+  $('spPreset').value = ''; $('spHp').value = HULLS[$('spHull').value].hp; $('spImpulsive').value = CONST.impulsive; refitSpawnMounts(); $('spawnDlg').showModal();
 });
 $('spCancel').addEventListener('click', () => $('spawnDlg').close());
 $('spawnForm').addEventListener('submit', e => {
@@ -3670,7 +3918,7 @@ $('spawnForm').addEventListener('submit', e => {
   let k = 1; while (w.crafts.some(c => c.id === side + '-S' + k) || w.log.some(l => l.craftId === side + '-S' + k)) k++;
   w.injectedPoints = null;   // fixture sample points belong to the fixture craft's position
   const c = addCraft(w, { id: side + '-S' + k, spawned: true, side, hull: $('spHull').value, role: $('spRole').value, pos: [n('spX'), n('spY')],
-    hp: n('spHp'), intelligence: n('spInt'), preferredRange: n('spRange'), preferenceForDanger: n('spDanger'), opportunism: n('spOpp'), caution: clamp(n('spCaution'), 0, 3), aggression: clamp(n('spAggr'), 0, 3), overguarding: clamp(n('spOverg'), -1, 5), highValueThreshold: n('spHvt'), impulsive: n('spImpulsive'), authority: $('spAuth').value === '' ? undefined : clamp(n('spAuth'), ...AUTHORITY_RANGE),
+    hp: n('spHp'), intelligence: n('spInt'), preferredRange: n('spRange'), powerManagementAutonomy: clamp(n('spPma'), -1, 1), opportunism: n('spOpp'), caution: clamp(n('spCaution'), 0, 3), aggression: clamp(n('spAggr'), 0, 3), overguarding: clamp(n('spOverg'), -1, 5), highValueThreshold: n('spHvt'), impulsive: n('spImpulsive'), authority: $('spAuth').value === '' ? undefined : clamp(n('spAuth'), ...AUTHORITY_RANGE),
     inAsteroidField: $('spAst').checked, modules: spawnMounts.filter(m => MODULES[m.weapon]).map(m => m.weapon), shields: spawnMounts.filter(m => SHIELDS[m.weapon]).map(m => m.weapon), groups: spawnMounts.filter(m => WEAPONS[m.weapon]).map((m, i) => ({ id: 'G' + m.group, weapon: m.weapon, zone: m.zone })) });
   if (demo.auto) { c.thinkOffset = 0; c.nextThinkTick = w.tick + 1; }
   if (!skirmishResult(w)) demo.result = null;
@@ -3733,6 +3981,7 @@ const ASSUMED_S5 = [
   'Take position marker (Combat: Detachment): range CONST.positionMarkerRange (300 u), lifetime CONST.positionMarkerLifetime (90 s: a Mole covers about 8 u/s, a 600 u step takes about 75 s), the creator as its only assignee. Every craft of the side that has it in its radius knows it, whoever placed it. The advance marker task samples points over the role radius, scores progress toward the assumed enemy (-80 at 300 u backwards, -20 at 0, +30 at 300 u forward, +60 at 600 u) and a step of about 600 u (best near 600 u), and places a marker only on a point that scores above 0. Detachment: Marking lists the task.',
   'Combat: Detachment role (scenario K Moles, preferred range 400 u): goals Marking (energy high 0 to +20, advance duty +50, -80 per live Take position marker, -100 each when recharging or in danger), Movement (same energy and -100s, duty +30, -40 when standing at a marker border, -60 deep inside) and Fire (its own copy of the attack task, without the 5-hit cancel rule of Combat: Basic; Basic attack factors; enemies count 60 at 250 u, 30 at 500 u, 0 from 800 u; -100 when every weapon has a target, -60 while an attack order runs). Only the winning goal places tasks, so the marker, in-position and attack signals sit on the goals too (softer), otherwise a goal could win a cycle just to have every task rejected, and in contact Fire would win every cycle and starve the marker goals. The unit that thinks first places the marker; the live marker makes Marking negative for its neighbours, so their Movement wins and Move to Take position marker samples points inside the closest marker (points among a crowd of enemies cannot be chosen). Inside the marker the task scores -70 to -90 and the craft waits. Contact: strength is craft.odds (own share of the nearby strength); 0.75 is a decisive 3 against 1. At 0.75 or more the advance marker keeps going (with a mild pull to the preferred range from the enemy, so units press in without overrunning). Below it the advance marker falls to -80 at 0.6, and the standoff marker (+60 at 0.6, 0 at 0.75, -60 at 0.9; -100 without an enemy) places the next marker at the preferred range from the focus enemy (peak +80 at 1 range; enemy crowd -25 each, far steps penalised). The units hold there and trade fire; hits, energy and danger then bring a unit out through Self preserving (+100 in danger, up to +25 at low energy, -100 on the marching goals), which, like Power management, overrides it all. Parity is accepted: nothing forces a fight to end.',
   'Assumed enemy position: every craft knows a random point on the enemy side of the map border (side A deploys left, so its point is on the right edge; side B the other way round). It is drawn from a hash of the world seed and the craft id, not from the main random stream, so no seeded scenario changes.',
+  'Hunt down (Combat: Advanced): every enemy in the radius is scored (Opportunity, Distance, Kill chance, Danger); the best one is the goal\'s target. Danger: enemies within our distance to the target of the target, summed damage they could output before their energy falls to 20 % (damage per second x time, the time limited by usable energy over the net drain and by 180 s; no hit chance), compared with our shield + hull: 0 up to 30 % of our max shield, -80 at 3 x (shield + hull), straight between; times caution; not capped at 100. Shield high: +10 above 70 % shield. Besides the requested factors the goal carries the standard -100 for needs to recharge, must escape danger and no enemy present. Engage at preferred range (Hunt down) moves in a straight line to the point at the preferred range from the target (no move within 10 u of it, an assumed tolerance; deadline 600 s). Attack target at distance orders the target to one weapon group per cycle (deadline 240 s); a group is held back (-100) while an armed group with a longer aim time is not yet on the target. The request says both "lowest aim time first" and "slowest to aim first"; the slowest to aim go first.',
   'Impulsive (0 to 100, default 5): each goal and task evaluation adds a random amount from -impulsive to +impulsive, drawn anew every decision. It counts for eligibility, ranking and the placing threshold, so a high value can override penalties of -100. Sample points and candidate targets get no roll.',
   'Marker placement (Scout): the Place marker task drops a marker at the craft\'s position at once. "Marked location recently" counts the craft\'s own markers: -100 just after placing, -50 after half the fade time, 0 after all of it. Authority adds -100 at 0, -20 at 0.5, 0 at 1, +30 at 2. No marker while an enemy is in the radius.',
   'Scouted: safe marker: known to its own side once any part of its area is in the radius. A scout with no enemy in sight that sits in the area, with no order leading out, gets +20 on Scout movement and replaces its order (Leave scouted area). Move points: -50 to -80 inside, -10 just outside fading to 0 at 300 u, times marker value; overlapping areas do not stack.',
@@ -3779,7 +4028,7 @@ const ASSUMED_BUILD = [
   'The think-cycle field changes the cycle length at once; offsets are redrawn on Reset, on load, or when thinking is switched on.',
   'Think now never changes a craft\'s own schedule.',
   'The seed field is an integer applied on Reset or Enter; picking a scenario resets it to that scenario\'s own seed.',
-  'Scenario C layout: side A starts in the west, side B in the east (x 200 to 1500 u from the centre line, y within +-1500 u); hulls Firefly, Firefly, Mole per side; preferredRange 150 to 350 (steps of 50) and preferenceForDanger -2 to +2 (steps of 0.5) drawn from a layout stream of their own (seed + 1000003). Fully random positions on the 5000 u map left the sides out of each other\'s radius for most of a run.',
+  'Scenario C layout: side A starts in the west, side B in the east (x 200 to 1500 u from the centre line, y within +-1500 u); hulls Firefly, Firefly, Mole per side; preferredRange 150 to 350 (steps of 50) drawn from a layout stream of their own (seed + 1000003). Fully random positions on the 5000 u map left the sides out of each other\'s radius for most of a run.',
   'Randomly sampled move points are clamped to the map square (the spec has no map edge; without it scouts drifted off the map). Injected fixture points are used as given. Switch off with the clamp parameter.',
   'Scenario C ends when one side has no craft left; there is no time limit.',
   'Loading any scenario keeps "crafts think on their own" on unless you have unticked it.',
@@ -3935,7 +4184,7 @@ function conSave() {
 }
 const freeId = kind => { let n = 1; while (LIB[kind]['my.' + kind.slice(0, -1) + n]) n++; return 'my.' + kind.slice(0, -1) + n; };
 const newFactor = list => { let n = 1; while (list.some(f => f.id === 'f' + n)) n++; return { id: 'f' + n, label: 'New factor', kind: 'flat', input: 'always', value: 10 }; };
-const TEMPLATE_TASK = { placeMarker: 'placeMarker', moveToPowerDraw: 'drawEnergy', placeSupplyZone: 'energyDeliveryMark', moveToSupplyZone: 'moveToSupply', moveToHomeMarker: 'returnHome', placePowerDrawMark: 'powerDrawMark', placePositionMarker: 'placeAdvanceMarker', placeCoverMarker: 'placeCoverMarker', placeInterceptionMarker: 'interceptionMarker', holdPosition: 'holdAndRecharge', moveToSampledPoint: 'moveScout', attackTarget: 'attackTarget' };
+const TEMPLATE_TASK = { moveToPreferredRange: 'huntEngageRange', attackGoalTarget: 'huntAttack', placeMarker: 'placeMarker', moveToPowerDraw: 'drawEnergy', placeSupplyZone: 'energyDeliveryMark', moveToSupplyZone: 'moveToSupply', moveToHomeMarker: 'returnHome', placePowerDrawMark: 'powerDrawMark', placePositionMarker: 'placeAdvanceMarker', placeCoverMarker: 'placeCoverMarker', placeInterceptionMarker: 'interceptionMarker', holdPosition: 'holdAndRecharge', moveToSampledPoint: 'moveScout', attackTarget: 'attackTarget' };
 function blank(kind) {
   if (kind === 'roles') return { name: 'New role', roleEvaluationRadius: 1000, authority: 1, goals: ['scoutMovement', 'selfPreserve', 'powerManagement'] };
   if (kind === 'goals') return { name: 'New goal', category: 'movement', factors: [newFactor([])], tasks: ['moveScout'] };
@@ -3949,9 +4198,10 @@ const field = (path, label, v, type = 'number') => row(label, '<input type="' + 
 const picks = (path, title, lib, chosen) => '<fieldset><legend>' + title + '</legend>' + Object.values(lib).map(d => row(att(d.name), '<input type="checkbox" data-pick="' + path + '" value="' + att(d.id) + '"' + (chosen.includes(d.id) ? ' checked' : '') + '>')).join('') + '</fieldset>';
 function factorForm(path, f) {
   const p = path + '.', a = f.args || {};
-  let h = field(p + 'label', 'Label', f.label, 'text') + sel(p + 'kind', 'Kind', Object.keys(KIND_KEYS), f.kind);
+  let h = field(p + 'label', 'Label', f.label, 'text') + sel(p + 'kind', 'Kind', Object.keys(KIND_KEYS).filter(k => k !== 'bestOf' || f.kind === 'bestOf'), f.kind);
   for (const k of KIND_KEYS[f.kind]) {
-    if (k === 'input') h += sel(p + k, 'Input', Object.keys(INPUTS).filter(i => INPUTS[i].type === (f.kind === 'flat' ? 'bool' : 'number')), f.input);
+    if (k === 'factors') h += '<div class="muted">Nested target factors (' + (f.factors || []).length + ') are edited in the JSON import.</div>';
+    else if (k === 'input') h += sel(p + k, 'Input', Object.keys(INPUTS).filter(i => INPUTS[i].type === (f.kind === 'flat' ? 'bool' : 'number')), f.input);
     else if (k === 'args') for (const [n, r] of Object.entries(INPUT_ARGS[f.input] || {})) h += r === 'task' ? sel(p + 'args.' + n, n, Object.keys(TASKS), a[n]) : typeof r[0] === 'string' ? sel(p + 'args.' + n, n, r, a[n]) : field(p + 'args.' + n, n, a[n]);
     else if (k === 'query') h += sel(p + k, 'Objects', Object.keys(SETS), f.query);
     else if (k === 'scaleBy') h += sel(p + k, 'Scale by', [['', 'nothing']].concat(Object.keys(INPUTS).filter(i => INPUTS[i].type === 'number')), f.scaleBy || '');

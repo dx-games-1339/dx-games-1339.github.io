@@ -122,6 +122,18 @@ ul.hist li.dec.cat{border-left:3px solid var(--cat)}
 .wgroup{flex:none;display:flex;flex-direction:column;gap:4px;padding:4px;border:2px solid var(--g);border-radius:8px}
 .wcard{width:135px;padding:4px 5px;border:2px solid var(--g);border-radius:5px;background:var(--panel);font-size:11px;font-variant-numeric:tabular-nums}
 .wcard div{display:flex;justify-content:space-between;gap:6px;white-space:nowrap}.wcard .bar{display:block}.wcard .trange{justify-content:flex-start;font-weight:600}
+/* Role constants panel (Observer) */
+.rc{border-top:1px solid var(--line);padding-top:6px}.rcToggle{display:flex;gap:6px;align-items:center;font-weight:600;cursor:pointer;width:max-content}
+.rc .rcnote{margin:4px 0 6px}.rc .rcnote button{margin-left:6px;padding:0 8px}
+.rc details.rcg{margin:4px 0;border:1px solid var(--line);border-radius:4px;padding:2px 6px}.rc details.rcg details.rcg{margin-left:4px}
+.rc details.rcg>summary{cursor:pointer;padding:2px 0}.rc summary .muted{font-size:11px;margin-left:4px}.rc summary .chgn{color:var(--sel);font-size:11px;margin-left:4px}
+.rc .rcsub{font-size:11px;color:var(--muted);margin:6px 0 1px;text-transform:uppercase;letter-spacing:.04em}
+.rc table.rctable{width:100%;border-collapse:collapse;font-size:12px}.rctable td{padding:1px 4px 1px 0;border-top:1px solid var(--line);vertical-align:middle}
+.rctable td.lab{width:46%}.rctable td.def{white-space:nowrap;font-size:11px;color:var(--muted)}.rctable td.act{width:22px;text-align:right}
+.rctable input{width:60px;font:inherit;padding:1px 3px;border:1px solid var(--line);background:var(--bg);color:var(--ink);border-radius:4px;text-align:right}
+.rctable td.pair{white-space:nowrap}.rctable td.pair input{width:54px}.rctable td.pair .u{color:var(--muted);font-size:11px}
+.rctable tr.chg input{border-color:var(--sel);font-weight:600}.rctable tr.chg td.lab{color:var(--sel)}
+.rc button.rcreset{padding:0 5px;line-height:1.3;font-size:11px}
 </style>
 </head>
 <body>
@@ -217,33 +229,33 @@ const CONST = {
   interceptMarkerLifetime: 180,   // [ASSUMED] an Interception marker is deleted this long after it was placed (s)
   interceptMarkerRenewSeconds: 90,// an Interception marker younger than this blocks a new one (Interception marker task: -90)
   interceptMarkerDistanceFactor: 1.3, // the marker sits at this share of the longest enemy weapon range from the high value asset, towards that enemy
-  positionMarkerLifetime: 90,  // [ASSUMED] a Take position marker is deleted this long after it was placed (s); a Mole covers about 8 u/s, so a 600 u step takes about 75 s
+  positionMarkerLifetime: 90,  // [ASSUMED] a Take position marker is deleted this long after it was placed (s); a Raptor covers about 8 u/s, so a 600 u step takes about 75 s
   lowPowerAlly: 0.7,           // an ally below this share of its energy is a low power ally (Supply: Handing)
   lowGenerationPerSecond: 5,   // total energy generation below this (per second) counts as low
   mapClamp: 1,   // [ASSUMED] 1 = randomly sampled move points are clamped to the map square, 0 = off
-  combatMoleSpacing: 230,   // [ASSUMED] scenario K: distance between the two Moles of a pair (u), read when the scenario is loaded
-  combatPairCenter: 2185,   // [ASSUMED] scenario K: distance of the top and the bottom pair from the centre line (u); the middle pair stands at 0. 2185 puts the outer Moles at y = -/+2300 and -/+2070
+  combatRaptorSpacing: 230,   // [ASSUMED] scenario K: distance between the two Raptors of a pair (u), read when the scenario is loaded
+  combatPairCenter: 2185,   // [ASSUMED] scenario K: distance of the top and the bottom pair from the centre line (u); the middle pair stands at 0. 2185 puts the outer Raptors at y = -/+2300 and -/+2070
   skirmishRadius: 1000,   // roleEvaluationRadius of the Scout role in scenario C (spec 11);
   // [ASSUMED] placeholder weapon model (handoff section 5, Q1 answered "placeholder")
   weapon: { name: 'Small Cannon', cost: 30, preferredRange: 200, maxRange: 450, aimTime: 10, fireInterval: 20,   // fireInterval = cooldown
-            damage: 90, visibilityIncrease: 0.20, preferredVisibility: 2000,   // 2 hits destroy a Firefly, 3 a Mole
+            damage: 90, visibilityIncrease: 0.20, preferredVisibility: 2000,   // 2 hits destroy a Firefly, 3 a Raptor
             slots: 1, class: 1, energyUpkeep: 1, shotEnergy: 15 }   // slots the weapon takes up (every cannon takes 1 slot; the Energy Converter 2)
 };
 // Speed, cost and danger zones from the project facts; hp is [ASSUMED].
 const HULLS = {
   Firefly: { exterior: 2, interior: 4, speed: 10, visibility: 1000, cost: 100, hp: 100, energyMax: 100, moveUpkeep: 0, dangerSmall: 100, dangerLarge: 250, name: 'Firefly', class: 1, iconSize: 5, iconShape: 'circle' },
-  Mole:    { exterior: 4, interior: 5, speed: 8.33,  visibility: 1700, cost: 200, hp: 200, energyMax: 130, moveUpkeep: 0.15, dangerSmall: 150, dangerLarge: 300, name: 'Mole', class: 1, iconSize: 7, iconShape: 'circle' },
+  Raptor:    { exterior: 4, interior: 5, speed: 8.33,  visibility: 1700, cost: 200, hp: 200, energyMax: 130, moveUpkeep: 0.15, dangerSmall: 150, dangerLarge: 300, name: 'Raptor', class: 1, iconSize: 7, iconShape: 'circle' },
   // [ASSUMED] move upkeep, danger zones and icon of the Bastion.
   Bastion: { exterior: 7, interior: 8, speed: 7.5, visibility: 5200, cost: 600, hp: 300, energyMax: 140, moveUpkeep: 0.2, dangerSmall: 200, dangerLarge: 350, name: 'Bastion', class: 2, iconSize: 9, iconShape: 'square' }
 };
 // Weapon types by id. The first is CONST.weapon itself; the Balance tab adds more.
 // [ASSUMED] every part has a cost ("cost"); the cost of a ship is its hull cost plus the cost of every mounted weapon, shield and module (see shipCostOf).
 const WEAPONS = { smallCannon: CONST.weapon,
-  // Visibility values are the documentation's (5.2). 1 hit destroys an unshielded Firefly, 2 a Mole.
+  // Visibility values are the documentation's (5.2). 1 hit destroys an unshielded Firefly, 2 a Raptor.
   mediumCannon: { name: 'Medium Cannon', cost: 60, preferredRange: 200, maxRange: 600, aimTime: 10, fireInterval: 25,
                   damage: 160, visibilityIncrease: 0.40, preferredVisibility: 3400, slots: 1, class: 1, energyUpkeep: 1, shotEnergy: 20 },
-  // (c1) set, from the balancing simulation (Mole v Mole at 250 u): firing carries the energy cost, passive upkeep is tiny. The default parts are unchanged.
-  // The (c1) Medium Cannon hits hard but rarely: damage 90 and preferred range 150 (hit chance at 250 u: about 30 %, against 55 % at 200).
+  // (c1) set, from the balancing simulation (Raptor v Raptor at 250 u): firing carries the energy cost, passive upkeep is tiny. The default parts are unchanged.
+  // The (c1) Medium Cannon hits hard but rarely: damage 90 and preferred range 150 (distance chance at 250 u: about 30 % under the old curve, about 78 % under the current one: 100 % up to the preferred range, straight to 0 % at the maximum range). [TODO: Re-evaluate] this balance was tuned on the old curve.
   c1Cannon: { name: '(c1) Cannon', cost: 30, preferredRange: 200, maxRange: 450, aimTime: 10, fireInterval: 20,
               damage: 25, visibilityIncrease: 0.20, preferredVisibility: 2000, slots: 1, class: 1, energyUpkeep: 0.05, shotEnergy: 16 },
   c1MediumCannon: { name: '(c1) Medium Cannon', cost: 60, preferredRange: 150, maxRange: 600, aimTime: 10, fireInterval: 25,
@@ -656,7 +668,7 @@ ROLES.combatDetachment = { id: 'combatDetachment', name: 'Combat: Detachment', r
 // until their logic is written a Supply craft only preserves itself and manages its power. Evaluation radius is 2750; [ASSUMED] authority is the default of a new role.
 // placeholder: true lets the library validator accept a goal without tasks (and without a positive factor). Replace the goal's factors and tasks to implement it.
 // Reduction for a recent Supply delivered marker: used by the Mark supply zone points and by the Supply: Marking cluster scores.
-const DELIVERED_HERE = -35, DELIVERED_NEAR = [[1, -35], [400, 0]];
+const DELIVERED_HERE = -35, DELIVERED_NEAR = [[1, -35], [400, 0]], DELIVERED_HERE_DEFAULT = DELIVERED_HERE, DELIVERED_NEAR_DEFAULT = DELIVERED_NEAR;
 const NOT_IMPLEMENTED = { id: 'notImplemented', label: 'Placeholder: logic not implemented yet', kind: 'flat', input: 'always', value: -100 };
 GOALS.supplyMarking = { id: 'supplyMarking', name: 'Supply: Marking', category: 'maintenance', tasks: ['energyDeliveryMark'], factors: [
   { id: 'alliesNeed', label: 'Allies need charging', kind: 'curveOf', input: 'craft.allyNeed', points: [[0, 0], [1, 60]] },
@@ -1108,7 +1120,7 @@ const nearestPowerSource = c => c.markers.filter(m => POWER_SOURCE_TYPES.include
 // Each cluster is scored: the "Allies need charging" curve of its missing energy, plus the same reduction a Supply delivered marker gives a new supply zone point
 // (inside a marker, or within 400 u of its border; DELIVERED_HERE / DELIVERED_NEAR), measured from the cluster centre.
 // The cluster with the best score wins; a tie goes to the one missing more energy, then to the first. The whole list is kept so the Goals panel can show it.
-const deliveredReduction = (markers, pos) => {
+const deliveredReduction = (markers, pos, DELIVERED_HERE = DELIVERED_HERE_DEFAULT, DELIVERED_NEAR = DELIVERED_NEAR_DEFAULT) => {
   const zones = markers.filter(m => m.type === 'supplyDelivered'), gaps = zones.map(m => dist(pos, m.pos) - m.range);
   const inside = gaps.some(g => g <= 0), border = zones.length && !inside ? Math.min(...gaps) : null;
   const here = inside ? DELIVERED_HERE : 0, near = border != null ? curve(DELIVERED_NEAR, border) : 0;
@@ -1116,13 +1128,15 @@ const deliveredReduction = (markers, pos) => {
 };
 const allyClusters = (world, craft) => {
   const allies = world.crafts.filter(a => a.id !== craft.id && a.side === craft.side && dist(craft.pos, a.pos) <= radiusOf(craft));
-  const denom = 0.8 * energyMaxOf(craft), needPts = GOALS.supplyMarking.factors.find(f => f.id === 'alliesNeed').points, known = knownMarkers(world, craft, radiusOf(craft));
+  const goal = craftDef(craft, 'g', 'supplyMarking'), fOf = id => goal.factors.find(f => f.id === id);   // the craft's own numbers of Supply: Marking
+  const denom = rp(craft, 'clusterEnergyShare') * energyMaxOf(craft), needPts = fOf('alliesNeed').points, known = knownMarkers(world, craft, radiusOf(craft));
+  const here = fOf('recentDelivery') ? fOf('recentDelivery').value : DELIVERED_HERE_DEFAULT, nearPts = fOf('nearDelivery') ? fOf('nearDelivery').points : DELIVERED_NEAR_DEFAULT;
   let best = null;
   const list = allies.map(a => {
     const members = allies.filter(b => dist(a.pos, b.pos) <= craft.preferredRange)
       .map(b => ({ id: b.id, dist: dist(a.pos, b.pos), energy: b.energy, max: energyMaxOf(b), missing: Math.max(0, energyMaxOf(b) - b.energy) }));
     const missing = members.reduce((n, m) => n + m.missing, 0);
-    const ratio = missing / denom, red = deliveredReduction(known, a.pos), need = curve(needPts, ratio);
+    const ratio = missing / denom, red = deliveredReduction(known, a.pos, here, nearPts), need = curve(needPts, ratio);
     const cl = { id: a.id, pos: a.pos.slice(), missing, ratio, range: craft.preferredRange, denom, members, chosen: false,
       delivered: red, needValue: need, score: need + red.total };
     if (missing > 0 && (!best || cl.score > best.score + 1e-9 || (Math.abs(cl.score - best.score) <= 1e-9 && missing > best.missing))) best = cl;
@@ -1147,7 +1161,7 @@ const INPUTS = {
   'craft.inArrivedZone': { type: 'bool', read: c => !!(c.craft.inArrivedZone) },
   'craft.awayFromSupply': { type: 'bool', read: c => !!(!!c.craft.supplyPoint && dist(c.craft.pos, c.craft.supplyPoint) >= 1) },
   'craft.allyNeed':         { type: 'number', read: c => (c.craft.needAlly ? c.craft.needAlly.ratio : 0) },
-  'point.enemyPressure':    { type: 'number', read: c => c.enemies.reduce((n, e) => n + Math.min(1, Math.max(0, (600 - dist(c.point, e.pos)) / 425)), 0) },
+  'point.enemyPressure':    { type: 'number', read: (c, a) => c.enemies.reduce((n, e) => n + Math.min(1, Math.max(0, (oa('point.enemyPressure', a, 'zeroAt') - dist(c.point, e.pos)) / oa('point.enemyPressure', a, 'span'))), 0) },
   'craft.allyInDeliveredZone': { type: 'bool', read: c => !!(c.craft.needAlly && c.craft.needAlly.delivered.inside) },
   'craft.allyDeliveredBorderDistance': { type: 'number', read: c => (c.craft.needAlly ? c.craft.needAlly.delivered.border : null) },   // null inside a marker or without one
   'point.needAllyDistance': { type: 'number', read: c => (c.craft.needAlly ? dist(c.point, c.craft.needAlly.pos) : null) },
@@ -1155,8 +1169,8 @@ const INPUTS = {
   'point.inPowerDrawZone':   { type: 'bool',   read: c => c.markers.some(m => m.type === 'powerDraw' && dist(c.point, m.pos) <= m.range) },
   'point.deliveredBorderDistance': { type: 'number', read: c => { const l = c.markers.filter(m => m.type === 'supplyDelivered').map(m => dist(c.point, m.pos) - m.range); return l.length && Math.min(...l) > 0 ? Math.min(...l) : null; } },   // distance to the border of the closest Supply delivered marker; no reading inside a marker (the flat factor covers that) or without one
   'point.inDeliveredZone': { type: 'bool', read: c => c.markers.some(m => m.type === 'supplyDelivered' && dist(c.point, m.pos) <= m.range) },
-  'point.safeZoneDistance': { type: 'number', read: c => Math.min(300, ...c.markers.filter(m => m.type === 'scoutedSafe').map(m => Math.max(0, dist(c.point, m.pos) - m.range))) },
-  'craft.powerSourceRange': { type: 'number', read: c => { const m = nearestPowerSource(c); return m ? Math.max(0, dist(c.craft.pos, m.pos) - m.range) / (c.craft.speed * 80) : null; } },
+  'point.safeZoneDistance': { type: 'number', read: (c, a) => Math.min(oa('point.safeZoneDistance', a, 'cap'), ...c.markers.filter(m => m.type === 'scoutedSafe').map(m => Math.max(0, dist(c.point, m.pos) - m.range))) },
+  'craft.powerSourceRange': { type: 'number', read: (c, a) => { const m = nearestPowerSource(c); return m ? Math.max(0, dist(c.craft.pos, m.pos) - m.range) / (c.craft.speed * oa('craft.powerSourceRange', a, 'seconds')) : null; } },
   'craft.hasOtherMove':     { type: 'bool',   read: c => !!c.craft.otherMove },
   'craft.inPowerArea':      { type: 'bool',   read: c => c.craft.inPowerArea },
   'craft.gettingCharged':   { type: 'bool',   read: c => c.craft.gettingCharged },
@@ -1165,7 +1179,7 @@ const INPUTS = {
   'craft.odds':                  { type: 'number', read: c => c.odds },   // own side's share of the nearby fighting strength, 0..1
   'craft.hpFraction':            { type: 'number', read: c => c.craft.hpFraction },
   'craft.energyFraction':        { type: 'number', read: c => c.craft.energyFraction },
-  'craft.energyLowNotReturning': { type: 'bool', read: c => c.craft.energyFraction < 0.25 && !(c.craft.homePoint && !c.craft.hasSupplyZone && !c.craft.hasArrivedZone) },
+  'craft.energyLowNotReturning': { type: 'bool', read: (c, a) => c.craft.energyFraction < oa('craft.energyLowNotReturning', a, 'below') && !(c.craft.homePoint && !c.craft.hasSupplyZone && !c.craft.hasArrivedZone) },
   'craft.recharging':            { type: 'bool',   read: c => c.craft.recharging },
   'craft.inDanger':              { type: 'bool',   read: c => inDanger(c) },
   'craft.preservationNeeded':    { type: 'bool',   read: c => c.craft.recharging || inDanger(c) },
@@ -1212,7 +1226,7 @@ const INPUTS = {
   // Combat: Screening, Intercept: the high value asset is c.craft.intercept.asset (null = none); markers are those of this side assigned to it
   'craft.interceptThreat':       { type: 'number', read: c => c.craft.intercept.threat },   // 0..1; null without an asset or an enemy
   'craft.hasInterceptMarker':    { type: 'bool',   read: c => !!c.craft.intercept.marker },
-  'craft.hasYoungInterceptMarker': { type: 'bool', read: c => c.craft.intercept.hasYoung },
+  'craft.hasYoungInterceptMarker': { type: 'bool', read: (c, a) => c.craft.intercept.youngestAge != null && c.craft.intercept.youngestAge < oa('craft.hasYoungInterceptMarker', a, 'seconds') },
   'point.interceptMarkerRange':  { type: 'number', read: c => (c.craft.intercept.marker ? dist(c.point, c.craft.intercept.marker.pos) / c.craft.maxWeaponRange : null) },
   'point.interceptAssetDistance': { type: 'number', read: c => (c.craft.intercept.asset ? dist(c.point, c.craft.intercept.asset.pos) : null) },
   'obj.interceptValue':          { type: 'number', read: c => { const a = c.craft.intercept.asset; return a ? c.group.minHitChanceOn(c.candidate) * c.candidate.shipCost * c.candidate.maxRange - dist(c.candidate.pos, a.pos) : null; } },
@@ -1236,8 +1250,8 @@ const INPUTS = {
   'group.hasConverter':          { type: 'bool',   read: c => !!c.group.hasConverter },
   'obj.energyFraction':          { type: 'number', read: c => c.candidate.energyFraction },
   'obj.energyMax':               { type: 'number', read: c => c.candidate.energyMax },
-  'craft.lowGeneration':         { type: 'bool',   read: c => c.craft.generation < CONST.lowGenerationPerSecond },
-  'craft.markerRecency':         { type: 'number', read: c => c.craft.secondsSinceMarker == null ? null : c.craft.secondsSinceMarker / CONST.markerCooldownSeconds },
+  'craft.lowGeneration':         { type: 'bool',   read: (c, a) => c.craft.generation < oa('craft.lowGeneration', a, 'below') },
+  'craft.markerRecency':         { type: 'number', read: (c, a) => c.craft.secondsSinceMarker == null ? null : c.craft.secondsSinceMarker / oa('craft.markerRecency', a, 'cooldown') },
   // Combat: Detachment: Take position markers and the assumed enemy position (null = no reading)
   'craft.hasPositionMarker':     { type: 'bool',   read: c => c.markers.some(m => m.type === 'takePosition') },
   'craft.positionMarkerBorderDistance': { type: 'number', read: c => { const n = nearestPositionMarker(c, c.craft.pos); return n ? n.d : null; } },   // negative inside the area
@@ -1254,11 +1268,11 @@ const INPUTS = {
   'obj.outOfConverterRange':     { type: 'bool',   read: c => c.distToCandidate > Math.max(0, ...weaponsOf(c.group).filter(w => (WEAPONS[w.weapon] || {}).civilian).map(w => WEAPONS[w.weapon].maxRange)) },
   'obj.hullCost':                { type: 'number', read: c => c.candidate.hullCost },
   'obj.shipCostRatio':           { type: 'number', read: c => (c.craft.shipCost > 0 ? c.candidate.shipCost / c.craft.shipCost : null) },   // candidate hull + components cost / own hull + components cost
-  'obj.reachOvershoot':          { type: 'number', read: c => (c.distToCandidate - c.craft.maxWeaponRange) / (0.5 * c.radius) },   // distance beyond the longest own weapon range, in half evaluation radii (0 or less = in reach)
+  'obj.reachOvershoot':          { type: 'number', read: (c, a) => (c.distToCandidate - c.craft.maxWeaponRange) / (oa('obj.reachOvershoot', a, 'radiusShare') * c.radius) },   // distance beyond the longest own weapon range, in half evaluation radii (0 or less = in reach)
   'obj.killChance':              { type: 'number', read: c => c.killChanceOn(c.candidate) },   // 0 to 1, see killChanceEstimate
   'obj.hitChanceFromMe':         { type: 'number', read: c => c.group.hitChanceOn(c.candidate) },
   'obj.danger':                  { type: 'number', read: c => c.dangerOn(c.candidate).ratio },   // 0..1, see dangerEstimate
-  'craft.shieldHigh':            { type: 'bool',   read: c => c.craft.shieldFraction != null && c.craft.shieldFraction > CONST.highShield },
+  'craft.shieldHigh':            { type: 'bool',   read: (c, a) => c.craft.shieldFraction != null && c.craft.shieldFraction > oa('craft.shieldHigh', a, 'above') },
   'group.isArmed':               { type: 'bool',   read: c => !!c.group.isArmed },
   'group.orderedOnGoalTarget':   { type: 'bool',   read: c => !!c.goalTarget && (c.group.target === c.goalTarget.id || c.group.queuedTargets.includes(c.goalTarget.id)) },
   'group.slowerGroupNotOnTarget': { type: 'bool',  read: c => !!c.group.slowerGroupNotOnTarget },
@@ -1613,10 +1627,10 @@ const ACTIONS = {
   holdPosition: { component: 'hull', plan: () => ({ kind: 'hold', items: [], bestId: null, score: 0, vetoed: false, vetoReason: '', instant: true, payload: { kind: 'hold' } }) },
   // Places a "Scouted: safe" marker. Whether it is wise is decided by scoring alone (RULE 2).
   placeMarker: { component: 'marker', plan: (task, ctx) => ({ kind: 'marker', items: [], bestId: null, score: 0, vetoed: false, vetoReason: '', instant: true,
-    payload: { kind: 'marker', markerType: 'scoutedSafe', point: ctx.craft.pos.slice() } }) },
+    payload: { kind: 'marker', markerType: 'scoutedSafe', point: ctx.craft.pos.slice(), range: ap(task, 'markerRange'), lifetime: ap(task, 'markerLifetime'), value: ap(task, 'markerValue') } }) },
   // Power draw mark: a Power draw marker on the generator's exact position, itself as assignee, range CONST.powerDrawRange.
   placePowerDrawMark: { component: 'marker', plan: (task, ctx) => ({ kind: 'marker', items: [], bestId: null, score: 0, vetoed: false, vetoReason: '', instant: true,
-    payload: { kind: 'marker', markerType: 'powerDraw', point: ctx.craft.pos.slice(), range: CONST.powerDrawRange, value: CONST.powerDrawValue, assignees: [ctx.craft.id] } }) },
+    payload: { kind: 'marker', markerType: 'powerDraw', point: ctx.craft.pos.slice(), range: ap(task, 'markerRange'), lifetime: ap(task, 'markerLifetime'), value: ap(task, 'markerValue'), assignees: [ctx.craft.id] } }) },
   // Enable Converters: switches ONE switched-off energy converter on, picked at random (one draw when there is a choice).
   switchRandomConverter: { component: 'power', plan: (task, ctx, world) => {
     const cands = ctx.craft.powerComponents.filter(p => p.converter && p.disabled && !p.busy);
@@ -1636,13 +1650,13 @@ const ACTIONS = {
   placeSupplyZone: { component: 'marker', plan: (task, ctx, world, onTie) => {
     const plan = planMoveToSampledPoint(task, ctx, world, onTie), best = plan.items.find(x => x.id === plan.bestId);
     if (!ctx.craft.needAlly || !best || best.score <= 0) return Object.assign(plan, { bestId: null, vetoed: true, vetoReason: 'no point with a positive score', payload: null });
-    plan.payload = { kind: 'marker', markerType: 'supplyZone', point: best.pos.slice(), range: 110, lifetime: 900, assignees: [ctx.craft.id], allyId: ctx.craft.needAlly.id };
+    plan.payload = { kind: 'marker', markerType: 'supplyZone', point: best.pos.slice(), range: ap(task, 'markerRange'), lifetime: ap(task, 'markerLifetime'), assignees: [ctx.craft.id], allyId: ctx.craft.needAlly.id };
     return plan; } },
   // Same sampling as movement, but a Take position marker is placed, and only on a point that scores above 0 (Combat: Detachment).
   placePositionMarker: { component: 'marker', plan: (task, ctx, world, onTie) => {
     const plan = planMoveToSampledPoint(task, ctx, world, onTie), best = plan.items.find(x => x.id === plan.bestId);
     if (!best || best.score <= 0) return Object.assign(plan, { bestId: null, vetoed: true, vetoReason: 'no point with a positive score', payload: null });
-    plan.payload = { kind: 'marker', markerType: 'takePosition', point: best.pos.slice(), range: CONST.positionMarkerRange, lifetime: CONST.positionMarkerLifetime, assignees: [ctx.craft.id] };
+    plan.payload = { kind: 'marker', markerType: 'takePosition', point: best.pos.slice(), range: ap(task, 'markerRange'), lifetime: ap(task, 'markerLifetime'), assignees: [ctx.craft.id] };
     return plan; } },
   // Same sampling as movement, but a Cover marker is placed for the guarding target of the goal (craft.guardTarget), and only on a point that scores above 0 (Combat: Screening).
   // The marker's value is the ship cost of the guard; it is assigned to the guard and to the guarded asset.
@@ -1651,23 +1665,23 @@ const ACTIONS = {
     if (!t) return { kind: 'points', items: [], bestId: null, score: 0, vetoed: true, vetoReason: 'no high value asset to guard', payload: null };
     const plan = planMoveToSampledPoint(task, ctx, world, onTie), best = plan.items.find(x => x.id === plan.bestId);
     if (!best || best.score <= 0) return Object.assign(plan, { bestId: null, vetoed: true, vetoReason: 'no point with a positive score', payload: null });
-    plan.payload = { kind: 'marker', markerType: 'cover', point: best.pos.slice(), range: CONST.coverMarkerRange, lifetime: CONST.coverMarkerLifetime, value: ctx.craft.shipCost, assignees: [ctx.craft.id, t.id], targetId: t.id };
+    plan.payload = { kind: 'marker', markerType: 'cover', point: best.pos.slice(), range: ap(task, 'markerRange'), lifetime: ap(task, 'markerLifetime'), value: ctx.craft.shipCost, assignees: [ctx.craft.id, t.id], targetId: t.id };
     return plan; } },
   // Interception marker: on the line from the high value asset to the enemy with the longest weapon range, at 130 % of that range from the asset. No sampling, no draws.
   placeInterceptionMarker: { component: 'marker', plan: (task, ctx) => {
     const i = ctx.craft.intercept, veto = why => ({ kind: 'marker', items: [], bestId: null, score: 0, vetoed: true, vetoReason: why, payload: null });
     if (!i.asset) return veto('no high value asset');
     if (!i.star) return veto('no armed enemy');
-    const a = i.asset.pos, e = i.star.e.pos, d = dist(a, e) || 1, k = CONST.interceptMarkerDistanceFactor * i.W / d;
+    const a = i.asset.pos, e = i.star.e.pos, d = dist(a, e) || 1, k = ap(task, 'distanceFactor') * i.W / d;
     const point = keepOnMap([a[0] + (d === 1 && a[0] === e[0] && a[1] === e[1] ? 1 : e[0] - a[0]) * k, a[1] + (e[1] - a[1]) * k]);
     return { kind: 'marker', items: [], bestId: null, score: 0, vetoed: false, vetoReason: '', instant: true,
-      payload: { kind: 'marker', markerType: 'interception', point, range: CONST.interceptMarkerRange, lifetime: CONST.interceptMarkerLifetime, value: i.asset.cost, assignees: [i.asset.id], targetId: i.asset.id } }; } },
+      payload: { kind: 'marker', markerType: 'interception', point, range: ap(task, 'markerRange'), lifetime: ap(task, 'markerLifetime'), value: i.asset.cost, assignees: [i.asset.id], targetId: i.asset.id } }; } },
   // Hunt down: movement and attack orders on the target the goal chose (ctx.goalTarget). Neither samples anything, so neither draws random numbers.
   moveToPreferredRange: { component: 'hull', plan: (task, ctx) => {
     const t = ctx.goalTarget, veto = why => ({ kind: 'hold', items: [], bestId: null, score: 0, vetoed: true, vetoReason: why, payload: null });
     if (!t) return veto('the goal chose no target');
     const range = ctx.craft.taskRange, d = dist(ctx.craft.pos, t.pos);
-    if (Math.abs(d - range) < HUNT_RANGE_TOLERANCE) return veto('already at the preferred range from ' + t.id);
+    if (Math.abs(d - range) < ap(task, 'tolerance')) return veto('already at the preferred range from ' + t.id);
     const point = keepOnMap(d ? [0, 1].map(i => t.pos[i] + (ctx.craft.pos[i] - t.pos[i]) * range / d) : [t.pos[0] + range, t.pos[1]]);   // too far: closer; too close: straight away from it
     return { kind: 'move', items: [], bestId: t.id, score: 0, vetoed: false, vetoReason: '', instant: true, payload: { kind: 'move', point } }; } },
   attackGoalTarget: { component: 'weaponGroup', plan: (task, ctx) => {
@@ -1678,11 +1692,202 @@ const ACTIONS = {
   moveToPowerDraw: { component: 'hull', plan: (task, ctx) => {
     const m = nearestPowerSource(ctx);
     if (!m) return { kind: 'hold', items: [], bestId: null, score: 0, vetoed: true, vetoReason: 'no power draw area in reach', payload: null };
-    const d = dist(ctx.craft.pos, m.pos), k = d ? 0.8 * m.range / d : 0;
+    const d = dist(ctx.craft.pos, m.pos), k = d ? ap(task, 'depth') * m.range / d : 0;
     const point = [0, 1].map(i => m.pos[i] + (ctx.craft.pos[i] - m.pos[i]) * k);
     return { kind: 'move', items: [], bestId: m.id, score: 0, vetoed: false, vetoReason: '', instant: true, payload: { kind: 'move', point } }; } }
 };
 // ==== END: PLAN ====
+// ==== PART: ENGINE/role constants (every number a role works with, editable per craft) ====
+// The numbers of a role are data: factor values, curve points, deadlines and action options of its goals and tasks, plus the few settings in ROLE_PARAMS.
+// A craft may carry its own numbers in craft.roleConst = { key: number } (bump craft.roleConstRev after a change: setRoleConst does). Nothing in the shared library changes,
+// so no other craft is affected: a craft WITH overrides reads private copies of the goals and tasks it uses (craftDef), every other craft the shared definitions.
+// Keys: 'g:<goalId>/<path>' and 't:<taskId>/<path>' (path: factor list, factor id, field, point index, ...), 'p:<name>' for the settings of ROLE_PARAMS that have no field of their own.
+// A flat, per-object or count-zero factor of exactly +100 or -100 is an on/off switch, not a constant, and is not offered (see roleConstGroups).
+// [ASSUMED] numbers that used to be literals in the code (marker sizes and lifetimes of the supply roles, 0.25 energy, the 600 / 425 enemy pressure, ...) are now action options or
+// optional factor arguments with the old value as default, so a craft without overrides behaves exactly as before.
+const RC_FACTOR_LISTS = ['factors', 'pointFactors', 'candidateFactors'];
+const RC_CACHE = new WeakMap();
+// Options of an action that are not factors. Absent on the task = the default here (often a CONST).
+const ACTION_PARAMS = {
+  placeMarker: [
+    { k: 'markerRange', label: 'Marker range', unit: 'u', min: 1, max: 5000, step: 10, def: () => CONST.markerRange },
+    { k: 'markerLifetime', label: 'Marker lifetime', unit: 's', min: 1, max: 3600, step: 10, def: () => CONST.markerLifetimeSeconds },
+    { k: 'markerValue', label: 'Marker value (what the creator gives it)', min: 0, max: 1000, step: 0.1, def: () => CONST.markerSafeValue }],
+  placePowerDrawMark: [
+    { k: 'markerRange', label: 'Marker range', unit: 'u', min: 1, max: 5000, step: 10, def: () => CONST.powerDrawRange },
+    { k: 'markerLifetime', label: 'Marker lifetime', unit: 's', min: 1, max: 3600, step: 10, def: () => CONST.markerLifetimeSeconds },
+    { k: 'markerValue', label: 'Marker value', min: 0, max: 1000, step: 0.1, def: () => CONST.powerDrawValue }],
+  placeSupplyZone: [
+    { k: 'markerRange', label: 'Supply zone marker range', unit: 'u', min: 1, max: 5000, step: 10, def: () => 110 },
+    { k: 'markerLifetime', label: 'Supply zone marker lifetime', unit: 's', min: 1, max: 3600, step: 10, def: () => 900 }],
+  placePositionMarker: [
+    { k: 'markerRange', label: 'Take position marker range', unit: 'u', min: 1, max: 5000, step: 10, def: () => CONST.positionMarkerRange },
+    { k: 'markerLifetime', label: 'Take position marker lifetime', unit: 's', min: 1, max: 3600, step: 5, def: () => CONST.positionMarkerLifetime }],
+  placeCoverMarker: [
+    { k: 'markerRange', label: 'Cover marker range', unit: 'u', min: 1, max: 5000, step: 10, def: () => CONST.coverMarkerRange },
+    { k: 'markerLifetime', label: 'Cover marker lifetime', unit: 's', min: 1, max: 3600, step: 10, def: () => CONST.coverMarkerLifetime }],
+  placeInterceptionMarker: [
+    { k: 'distanceFactor', label: 'Marker distance from the asset, in longest enemy weapon ranges', min: 0.1, max: 10, step: 0.05, def: () => CONST.interceptMarkerDistanceFactor },
+    { k: 'markerRange', label: 'Interception marker range', unit: 'u', min: 1, max: 5000, step: 10, def: () => CONST.interceptMarkerRange },
+    { k: 'markerLifetime', label: 'Interception marker lifetime', unit: 's', min: 1, max: 3600, step: 10, def: () => CONST.interceptMarkerLifetime }],
+  moveToSupplyZone: [   // the markers put when the craft sets off to the supply zone and when it arrives there
+    { k: 'homeRange', label: 'Home marker range (put when setting off)', unit: 'u', min: 1, max: 5000, step: 10, def: () => 120 },
+    { k: 'homeLifetime', label: 'Home marker lifetime', unit: 's', min: 1, max: 3600, step: 10, def: () => 900 },
+    { k: 'arrivedRange', label: 'Arrived marker range (put on arrival)', unit: 'u', min: 1, max: 5000, step: 10, def: () => 120 },
+    { k: 'arrivedLifetime', label: 'Arrived marker lifetime', unit: 's', min: 1, max: 3600, step: 5, def: () => 70 }],
+  moveToHomeMarker: [   // the Supply delivered marker put when the craft starts home
+    { k: 'deliveredRange', label: 'Supply delivered marker range', unit: 'u', min: 1, max: 5000, step: 10, def: () => 300 },
+    { k: 'deliveredLifetime', label: 'Supply delivered marker lifetime', unit: 's', min: 1, max: 3600, step: 10, def: () => 300 }],
+  moveToPreferredRange: [
+    { k: 'tolerance', label: 'No move within this distance of the preferred range', unit: 'u', min: 0, max: 1000, step: 1, def: () => HUNT_RANGE_TOLERANCE }],
+  moveToPowerDraw: [
+    { k: 'depth', label: 'Stop at this share of the Power draw radius', min: 0, max: 1, step: 0.05, def: () => 0.8 }]
+};
+const actionParamOf = (type, k) => (ACTION_PARAMS[type] || []).find(p => p.k === k);
+const ap = (task, k) => { const v = task.action[k]; return v != null ? v : actionParamOf(task.action.type, k).def(); };
+// Optional arguments of inputs: factor.args may carry them; without them the input uses the default (the number it used to have in the code).
+const INPUT_OPT_ARGS = {
+  'craft.energyLowNotReturning': [{ k: 'below', label: 'energy share below', min: 0, max: 1, step: 0.01, def: () => 0.25 }],
+  'craft.lowGeneration': [{ k: 'below', label: 'generation below', unit: '/s', min: 0, max: 1000, step: 0.5, def: () => CONST.lowGenerationPerSecond }],
+  'craft.hasYoungInterceptMarker': [{ k: 'seconds', label: 'marker younger than', unit: 's', min: 0, max: 3600, step: 5, def: () => CONST.interceptMarkerRenewSeconds }],
+  'craft.markerRecency': [{ k: 'cooldown', label: 'seconds that count as 100 %', unit: 's', min: 1, max: 3600, step: 5, def: () => CONST.markerCooldownSeconds }],
+  'craft.shieldHigh': [{ k: 'above', label: 'shield share above', min: 0, max: 1, step: 0.01, def: () => CONST.highShield }],
+  'point.enemyPressure': [{ k: 'zeroAt', label: 'no pressure from an enemy at or beyond', unit: 'u', min: 1, max: 5000, step: 10, def: () => 600 },
+    { k: 'span', label: 'distance over which pressure rises to full', unit: 'u', min: 1, max: 5000, step: 5, def: () => 425 }],
+  'point.safeZoneDistance': [{ k: 'cap', label: 'distance counted at most', unit: 'u', min: 1, max: 5000, step: 10, def: () => 300 }],
+  'craft.powerSourceRange': [{ k: 'seconds', label: 'travel seconds that count as 1', unit: 's', min: 1, max: 1000, step: 5, def: () => 80 }],
+  'obj.reachOvershoot': [{ k: 'radiusShare', label: 'overshoot unit, in evaluation radii', min: 0.01, max: 5, step: 0.05, def: () => 0.5 }]
+};
+const oa = (id, a, k) => (a && a[k] != null ? a[k] : INPUT_OPT_ARGS[id].find(p => p.k === k).def());
+// Role settings. field: true = stored in a field of the craft that the engine already reads; otherwise in craft.roleConst['p:' + k].
+// uses: null (every role), a list of goal ids, or a function of the craft.
+const ROLE_PARAMS = [
+  { k: 'radius', label: 'Evaluation radius', unit: 'u', min: 100, max: 5000, step: 50, field: true, uses: null, tip: 'roleEvaluationRadius: how far the craft looks',
+    get: c => radiusOf(c), def: c => ROLES[c.role].roleEvaluationRadius, set: (c, v) => { c.radius = v; }, reset: c => { delete c.radius; } },
+  { k: 'authority', label: 'Authority', min: 0, max: 2, step: 0.05, field: true, uses: null, tip: 'how much its markers weigh for others, and its own Authority factors',
+    get: c => authorityOf(c), def: c => (ROLES[c.role].authority != null ? ROLES[c.role].authority : 1), set: (c, v) => { c.authority = v; }, reset: c => { delete c.authority; } },
+  { k: 'intelligence', label: 'Intelligence (sample points)', min: 1, max: 200, step: 1, field: true, uses: null, tip: 'points sampled per movement or marker decision',
+    get: c => c.intelligence, def: c => (ROLES[c.role].intelligence != null ? ROLES[c.role].intelligence : CONST.intelligence), set: (c, v) => { c.intelligence = Math.round(v); }, reset: c => { c.intelligence = ROLE_PARAMS[2].def(c); } },
+  { k: 'defaultTaskDeadline', label: 'Default task deadline', unit: 's', min: 1, max: 3600, step: 5, field: true, uses: null, tip: 'what a deadline of "default" means for this craft',
+    get: c => (c.defaultTaskDeadline != null ? c.defaultTaskDeadline : CONST.defaultTaskDeadline), def: () => CONST.defaultTaskDeadline, set: (c, v) => { c.defaultTaskDeadline = v; }, reset: c => { delete c.defaultTaskDeadline; } },
+  { k: 'standoffFraction', label: 'Standoff fraction', min: 0.1, max: 1, step: 0.01, uses: c => ROLES[c.role].standoffFraction != null, tip: 'preferred distance as a share of the shortest weapon range', def: c => ROLES[c.role].standoffFraction },
+  { k: 'contactMemorySeconds', label: 'Contact memory', unit: 's', min: 0, max: 3600, step: 5, uses: ['stayTogether'], tip: 'a recent contact sets the rally point for this long', def: () => CONTACT_MEMORY_SECONDS },
+  { k: 'clusterEnergyShare', label: 'Ally cluster need: share of own maximum energy', min: 0.05, max: 2, step: 0.05, uses: ['supplyMarking'], tip: 'missing energy of a cluster is divided by this share of the craft\'s own energy maximum', def: () => 0.8 },
+  { k: 'killEstimateSeconds', label: 'Kill chance / danger horizon', unit: 's', min: 1, max: 3600, step: 10, uses: ['huntDown'], tip: 'time every weapon is assumed to fire in the kill chance and danger estimates', def: () => KILL_ESTIMATE_SECONDS },
+  { k: 'dangerEnergyFloor', label: 'Danger: enemies stop shooting at energy share', min: 0, max: 1, step: 0.05, uses: ['huntDown'], tip: 'danger counts enemy damage until they fall to this share of their energy', def: () => DANGER_ENERGY_FLOOR },
+  { k: 'dangerLow', label: 'Danger: zero up to this share of own max shield', min: 0, max: 5, step: 0.05, uses: ['huntDown'], tip: 'danger is 0 up to this share of the maximum shield', def: () => DANGER_LOW },
+  { k: 'dangerHigh', label: 'Danger: full at this multiple of shield + hull', min: 0.1, max: 20, step: 0.1, uses: ['huntDown'], tip: 'danger is full at this multiple of shield + hull', def: () => DANGER_HIGH }
+];
+const roleParamOf = k => ROLE_PARAMS.find(p => p.k === k);
+const rp = (craft, k) => { const v = craft && craft.roleConst ? craft.roleConst['p:' + k] : undefined; return v != null ? v : roleParamOf(k).def(craft); };
+const roleParamUsed = (c, p) => p.uses == null || (typeof p.uses === 'function' ? p.uses(c) : roleGoals(ROLES[c.role]).some(g => p.uses.includes(g)));
+function setRoleConst(craft, key, value) {   // value null/undefined removes the override
+  if (value == null) { if (craft.roleConst) delete craft.roleConst[key]; if (craft.roleConst && !Object.keys(craft.roleConst).length) delete craft.roleConst; }
+  else (craft.roleConst || (craft.roleConst = {}))[key] = value;
+  craft.roleConstRev = (craft.roleConstRev || 0) + 1;
+}
+// Walks a def along path segments. A factor list name (factors, pointFactors, candidateFactors) is followed by a factor id; other segments are field names or indexes.
+// Returns { obj, key } (the holder of the last segment) or null when the path does not exist. create: make a missing 'args' object.
+function rcResolve(def, segs, create) {
+  let cur = def;
+  for (let i = 0; i < segs.length - 1; i++) {
+    if (cur == null || typeof cur !== 'object') return null;
+    const s = segs[i];
+    let next = cur[s];
+    if (next === undefined && create && s === 'args') next = cur[s] = {};
+    if (Array.isArray(next) && RC_FACTOR_LISTS.includes(s)) { const id = segs[++i]; if (i >= segs.length - 1) return null; cur = next.find(f => f && f.id === id); }
+    else cur = next;
+  }
+  return cur == null || typeof cur !== 'object' ? null : { obj: cur, key: segs[segs.length - 1] };
+}
+// The first task (in library order) that owns this task's action object: tasks that share an action (Leave scouted shares Move scout's) share its numbers.
+const actionOwnerOf = id => { const a = TASKS[id] && TASKS[id].action; return Object.keys(TASKS).find(o => TASKS[o].action === a) || id; };
+// The goal ('g') or task ('t') a craft reads: the shared definition, or a private copy with the craft's numbers when it has any for it.
+function craftDef(craft, kind, id) {
+  const src = (kind === 'g' ? GOALS : TASKS)[id], rc = craft && craft.roleConst;
+  if (!src || !rc) return src;
+  let ent = RC_CACHE.get(craft);
+  if (!ent || ent.rev !== craft.roleConstRev) { ent = { rev: craft.roleConstRev, map: new Map() }; RC_CACHE.set(craft, ent); }
+  const ck = kind + ':' + id, hit = ent.map.get(ck);
+  if (hit && hit.src === src) return hit.def;
+  const prefixes = [ck + '/'], owner = kind === 't' ? actionOwnerOf(id) : id;
+  const own = Object.keys(rc).filter(k => k.startsWith(ck + '/')), shared = owner !== id ? Object.keys(rc).filter(k => k.startsWith('t:' + owner + '/action/')) : [];
+  let def = src;
+  if (own.length || shared.length) {
+    def = JSON.parse(JSON.stringify(src));
+    for (const k of own.concat(shared)) {
+      const r = rcResolve(def, k.slice(k.indexOf('/') + 1).split('/'), true);
+      if (r && Number.isFinite(rc[k])) r.obj[r.key] = rc[k];
+    }
+  }
+  ent.map.set(ck, { src, def });
+  return def;
+}
+// ---- what the Observer lists: groups of editable numbers for one craft ----
+// A row: { key, label, value, def, unit, min, max, step, tip } or, for a curve point, { pair: true, kx, ky, x, y, dx, dy, ... }.
+function roleConstGroups(craft) {
+  const rc = craft.roleConst || {}, role = ROLES[craft.role];
+  const val = (key, def) => (Number.isFinite(rc[key]) ? rc[key] : def);
+  const row = (key, label, def, o) => Object.assign({ key, label, def, value: val(key, def), changed: Number.isFinite(rc[key]) && rc[key] !== def }, o);
+  const unitOf = f => { const a = (typeof AXIS !== 'undefined' && AXIS[f.input]) || (typeof AXIS !== 'undefined' && AXIS[f.query]); return a ? a[2] : (f.query || f.kind === 'areaCurve' ? 'u' : ''); };
+  const infoOf = f => (INPUT_INFO[f.input] ? INPUT_INFO[f.input][0] : '');
+  const factorRows = (base, factors, out, scopeBase) => {
+    for (const f of factors || []) {
+      if (!f || !f.id) continue;
+      const fk = scopeBase + '/' + base + '/' + f.id, name = f.label || f.id, tip = infoOf(f);
+      if (['flat', 'perObject', 'countZero'].includes(f.kind) && Number.isFinite(f.value) && Math.abs(f.value) !== 100)
+        out.push(row(fk + '/value', name + (f.kind === 'perObject' ? ' (each)' : f.kind === 'countZero' ? ' (when none)' : ''), f.value, { min: -200, max: 200, step: 1, tip }));
+      if (f.kind === 'countZero' && Number.isFinite(f.within)) out.push(row(fk + '/within', name + ': only within', f.within, { unit: 'u', min: 0, max: 100000, step: 10, tip }));
+      if (f.kind === 'valueFrom' && Number.isFinite(f.scale)) out.push(row(fk + '/scale', name + ' (multiplier)', f.scale, { min: -200, max: 200, step: 0.1, tip }));
+      if (Number.isFinite(f.whenMissing)) out.push(row(fk + '/whenMissing', name + ' (when nothing to read)', f.whenMissing, { min: -200, max: 200, step: 1, tip }));
+      if (Array.isArray(f.points)) {
+        const unit = unitOf(f);
+        f.points.forEach((q, i) => { if (Array.isArray(q) && q.length === 2) out.push({ pair: true, kx: fk + '/points/' + i + '/0', ky: fk + '/points/' + i + '/1', label: name + ' \u00B7 point ' + (i + 1), tip, unit,
+          dx: q[0], dy: q[1], x: val(fk + '/points/' + i + '/0', q[0]), y: val(fk + '/points/' + i + '/1', q[1]), changed: ['0', '1'].some(j => Number.isFinite(rc[fk + '/points/' + i + '/' + j]) && rc[fk + '/points/' + i + '/' + j] !== q[+j]) }); });
+      }
+      if (isObj(f.args)) for (const [ak, av] of Object.entries(f.args)) if (Number.isFinite(av)) out.push(row(fk + '/args/' + ak, name + ': ' + ak, av, { unit: /window/.test(ak) ? 's' : '', min: 0, max: 100000, step: 1, tip }));
+      for (const o of INPUT_OPT_ARGS[f.input] || []) { const cur = isObj(f.args) && Number.isFinite(f.args[o.k]) ? f.args[o.k] : o.def(); out.push(row(fk + '/args/' + o.k, name + ': ' + o.label, cur, { unit: o.unit, min: o.min, max: o.max, step: o.step, tip })); }
+      if (f.kind === 'bestOf') factorRows('factors', f.factors, out, fk);
+    }
+  };
+  const groups = [], seenActions = new Set(), listed = new Set();
+  // role settings
+  const settings = [];
+  for (const p of ROLE_PARAMS) {
+    if (!roleParamUsed(craft, p)) continue;
+    const def = p.def(craft), cur = p.field ? p.get(craft) : val('p:' + p.k, def);
+    settings.push({ key: 'p:' + p.k, label: p.label, def, value: cur, unit: p.unit, min: p.min, max: p.max, step: p.step, tip: p.tip, changed: cur !== def, param: p });
+  }
+  groups.push({ id: 'role', title: 'Role settings: ' + role.name, rows: settings, tasks: [] });
+  for (const gid of roleGoals(role)) {
+    const g = GOALS[gid]; if (!g) continue;
+    const grows = []; factorRows('factors', g.factors, grows, 'g:' + gid);
+    const grp = { id: 'g:' + gid, title: 'Goal: ' + g.name, rows: grows, tasks: [], taskNotes: [] };
+    for (const tid of g.tasks || []) {
+      const t = TASKS[tid]; if (!t) continue;
+      if (listed.has(tid)) { grp.taskNotes.push(t.name); continue; }
+      listed.add(tid);
+      const owner = actionOwnerOf(tid), mine = 't:' + tid, ownerKey = 't:' + owner, a = t.action || {}, own = [], pick = [], params = [];
+      factorRows('factors', t.factors, own, mine);
+      if (Number.isFinite(t.deadline) && t.component !== 'power') params.push(row(mine + '/deadline', 'Deadline', t.deadline, { unit: 's', min: 1, max: 3600, step: 5, tip: 'the task ends when this time has passed' }));
+      (t.cancelWhen || []).forEach((c, i) => { if (Number.isFinite(c.n)) params.push(row(mine + '/cancelWhen/' + i + '/n', 'Ends after hits by the group (' + c.id + ')', c.n, { min: 1, max: 1000, step: 1 })); });
+      const sharedAction = seenActions.has(a);
+      if (!sharedAction) {
+        seenActions.add(a);
+        factorRows('pointFactors', a.pointFactors, pick, ownerKey + '/action'); factorRows('candidateFactors', a.candidateFactors, pick, ownerKey + '/action');
+        for (const p of ACTION_PARAMS[a.type] || []) params.push(row(ownerKey + '/action/' + p.k, p.label, a[p.k] != null ? a[p.k] : p.def(), { unit: p.unit, min: p.min, max: p.max, step: p.step }));
+        if (Number.isFinite(a.minPointScore)) params.push(row(ownerKey + '/action/minPointScore', 'Lowest point score that may be chosen', a.minPointScore, { min: -200, max: 200, step: 1 }));
+        if (a.around && Number.isFinite(a.around.radius)) params.push(row(ownerKey + '/action/around/radius', 'Sampling radius around the marker or ally', a.around.radius, { unit: 'u', min: 1, max: 5000, step: 10 }));
+      }
+      // factorRows builds the key as scope/list/id; for action lists the scope already ends in /action, which is the path the clone resolves
+      grp.tasks.push({ id: 't:' + tid, title: 'Task: ' + t.name, own, pick, params, pickWhat: a.pointFactors ? 'Which point?' : 'Which target?', sharedWith: sharedAction ? TASKS[owner].name : null });
+    }
+    groups.push(grp);
+  }
+  return groups;
+}
+const rcCount = (rows) => rows.reduce((n, r) => n + (r.pair ? 2 : 1), 0), rcChanged = rows => rows.filter(r => r.changed).length;
+// ==== END: ENGINE/role constants ====
 // ==== SECTION: ENGINE ==== (step 3b)
 
 const getList = (craft, comp) => craft.tasks[comp] || (craft.tasks[comp] = []);
@@ -1702,7 +1907,7 @@ const normalCdf = z => {   // Abramowitz and Stegun 7.1.26
   return 0.5 * (1 + (z < 0 ? -erf : erf));
 };
 function killChanceEstimate(world, craft, target) {
-  const T = KILL_ESTIMATE_SECONDS, range = preferredRangeOf(craft), vis = visibilityOf(world, target);
+  const T = rp(craft, 'killEstimateSeconds'), range = preferredRangeOf(craft), vis = visibilityOf(world, target);
   const ws = craft.groups.flatMap(weaponsOf).filter(w => !isCivilian(w)).map(w => WEAPONS[w.weapon]);
   if (!ws.length || target.hp <= 0) return ws.length ? 1 : 0;
   const shots = ws.map(w => T >= w.aimTime ? Math.floor((T - w.aimTime) / Math.max(w.fireInterval, 0.1)) + 1 : 0);
@@ -1723,22 +1928,22 @@ function killChanceEstimate(world, craft, target) {
 // Hunt down, Danger. Damage an enemy could output before its energy falls to DANGER_ENERGY_FLOOR (20 %) of its maximum, firing every enabled weapon continuously:
 // damage per second x time. The time is the usable energy over the net drain (shots + upkeep of all enabled parts - generation), at most KILL_ESTIMATE_SECONDS (a craft whose
 // generation covers the drain never runs down, so the horizon applies). No hit chance is applied (raw firepower); an offline craft or one at or below 20 % does 0.
-function damagePotential(world, c) {
+function damagePotential(world, c, T, floor) {   // T and floor are the settings of the craft that estimates (Hunt down), not of c
   if (isOffline(world, c)) return 0;
   const ws = c.groups.flatMap(weaponsOf).filter(w => !w.disabled && !isCivilian(w)).map(w => WEAPONS[w.weapon]);
   if (!ws.length) return 0;
   const per = w => Math.max(w.fireInterval, 0.1), rate = ws.reduce((n, w) => n + w.damage / per(w), 0);
-  if (world.noEnergy) return rate * KILL_ESTIMATE_SECONDS;
-  const usable = c.energy - DANGER_ENERGY_FLOOR * energyMaxOf(c);
+  if (world.noEnergy) return rate * T;
+  const usable = c.energy - floor * energyMaxOf(c);
   if (usable <= 0) return 0;
   const drain = ws.reduce((n, w) => n + (w.shotEnergy || 0) / per(w), 0) + energyUse(world, c) - modulesSum(c, 'generation');
-  return rate * (drain > 0 ? Math.min(KILL_ESTIMATE_SECONDS, usable / drain) : KILL_ESTIMATE_SECONDS);
+  return rate * (drain > 0 ? Math.min(T, usable / drain) : T);
 }
 // Danger of a target: the enemies (of the snapshot) within our distance to the target of the target, summed damage, against our shield + hull.
 function dangerEstimate(world, craft, cand, enemies) {
   const d = dist(craft.pos, cand.pos), max = shieldStats(craft.shields).max, shield = isOffline(world, craft) ? 0 : Math.min(craft.shield || 0, max);
-  const foes = enemies.filter(e => dist(e.pos, cand.pos) <= d).map(e => { const o = findCraft(world, e.id); return { id: e.id, damage: o ? damagePotential(world, o) : 0 }; });
-  const damage = foes.reduce((n, f) => n + f.damage, 0), lo = DANGER_LOW * max, hi = DANGER_HIGH * (shield + craft.hp);
+  const foes = enemies.filter(e => dist(e.pos, cand.pos) <= d).map(e => { const o = findCraft(world, e.id); return { id: e.id, damage: o ? damagePotential(world, o, rp(craft, 'killEstimateSeconds'), rp(craft, 'dangerEnergyFloor')) : 0 }; });
+  const damage = foes.reduce((n, f) => n + f.damage, 0), lo = rp(craft, 'dangerLow') * max, hi = rp(craft, 'dangerHigh') * (shield + craft.hp);
   const ratio = hi > lo ? Math.max(0, Math.min(1, (damage - lo) / (hi - lo))) : (damage > lo ? 1 : 0);
   return { ratio, damage, lo, hi, shield, max, hp: craft.hp, foes };
 }
@@ -1837,11 +2042,11 @@ const CONTACT_MEMORY_SECONDS = 90;
 // Shortest maximum range among the mounted weapons (so every weapon bears) x the role's fraction; unarmed crafts use the basic weapon.
 const standoffOf = craft => {
   const ranges = craft.groups.flatMap(weaponsOf).filter(w => !isCivilian(w)).map(w => WEAPONS[w.weapon].maxRange);   // civilian devices do not count towards weapon range
-  return (ROLES[craft.role].standoffFraction || 1) * (ranges.length ? Math.min(...ranges) : CONST.weapon.maxRange);
+  return (rp(craft, 'standoffFraction') || 1) * (ranges.length ? Math.min(...ranges) : CONST.weapon.maxRange);
 };
 // The preferred range an attack task carries, read at the moment the task is assigned: the craft's own preferred range, or for a role with a
 // standoff fraction (Skirmisher) its standoff distance. The task keeps this number even if the craft's preferred range changes later.
-const preferredRangeOf = craft => (ROLES[craft.role].standoffFraction ? standoffOf(craft) : craft.preferredRange);
+const preferredRangeOf = craft => (rp(craft, 'standoffFraction') ? standoffOf(craft) : craft.preferredRange);
 // High value asset guarding (Combat: Screening, Mark covered zone). Every allied craft in the evaluation area whose ship cost is above this craft's high-value
 // threshold is a candidate. Its covered value is the sum of the values of the live Cover markers assigned to it (anyone's); it can take one more guard while
 // covered value <= its ship cost x THIS craft's overguarding. The winner is the candidate with the highest ship cost (the first one on a tie).
@@ -1866,11 +2071,11 @@ function interceptAssetOf(world, craft, guard) {
 // Intercept: what the goal and its three tasks read. threat: 0 when the enemy closest to the asset is at the evaluation range (R), 1 when it is at the weapon range W of the enemy with the
 // longest range; 1 at once when some armed enemy can already hit the asset, or could from the border of the evaluation range (its range is at least min(its distance to the asset, R)).
 function interceptState(world, craft, asset, enemies, radius, known) {
-  const st = { asset, radius, threat: null, instant: false, instantBy: '', W: 0, star: null, closest: null, marker: null, markerAge: null, hasYoung: false };
+  const st = { asset, radius, threat: null, instant: false, instantBy: '', W: 0, star: null, closest: null, marker: null, markerAge: null, youngestAge: null };
   if (!asset) return st;
   const marks = known.filter(m => m.type === 'interception' && m.assignees.includes(asset.id)).sort((a, b) => b.tick - a.tick);
   const age = m => (world.tick - m.tick) * CONST.tickSeconds;
-  st.marker = marks[0] || null; st.markerAge = st.marker ? age(st.marker) : null; st.hasYoung = marks.some(m => age(m) < CONST.interceptMarkerRenewSeconds);
+  st.marker = marks[0] || null; st.markerAge = st.marker ? age(st.marker) : null; st.youngestAge = marks.length ? Math.min(...marks.map(age)) : null;
   const es = enemies.map(e => ({ e, d: dist(e.pos, asset.pos) }));
   if (!es.length) return st;
   const armed = es.filter(x => x.e.maxRange > 0);
@@ -1934,7 +2139,7 @@ function buildSnapshot(craft, world) {
   const focus = ref || enemies.reduce((m, e) => (!m || e.dist < m.dist ? e : m), null);
   const allyCentroid = allies.length ? [0, 1].map(i => allies.reduce((s, a) => s + a.pos[i], 0) / allies.length) : null;
   // Rally point without enemies: a recent contact we were winning; hold (none) after a losing one; otherwise the map centre.
-  const lc = craft.lastContact, recent = lc && (world.tick - lc.tick) * CONST.tickSeconds <= CONTACT_MEMORY_SECONDS;
+  const lc = craft.lastContact, recent = lc && (world.tick - lc.tick) * CONST.tickSeconds <= rp(craft, 'contactMemorySeconds');
   const rally = recent ? (lc.odds > 0.5 ? lc.pos : null) : [0, 0];
   view.guardTarget = view.guard.winner;
   view.maxWeaponRange = maxWeaponRangeOf(craft) || CONST.weapon.maxRange;
@@ -2051,11 +2256,11 @@ function thinkCycle(craft, world) {
   const finish = () => {
     trace.draws = world.draws - draws0;
     const side = sideStream(craft, world), seen = new Set(trace.tasks.map(t => t.id));
-    for (const g of roleGoals(role)) for (const tid of GOALS[g].tasks) {
+    for (const g of roleGoals(role)) for (const tid of GOALS[g].tasks) {   // tasks lists are not numbers: the shared goal is enough
       if (seen.has(tid)) continue;
       seen.add(tid);
       ctx.goalTarget = goalTargetOf(g);
-      for (const e of tasksFor(TASKS[tid], side, () => {})) trace.inactive.push(Object.assign(e, { status: 'inactive', goalId: g }));
+      for (const e of tasksFor(craftDef(craft, 't', tid), side, () => {})) trace.inactive.push(Object.assign(e, { status: 'inactive', goalId: g }));
     }
     return trace;
   };
@@ -2066,7 +2271,7 @@ function thinkCycle(craft, world) {
     return [{ id: def.id, key: def.id, component: def.component, groupId: null, plan: null, score: sumLines(contributions), status: 'rejected', reason: 'no weapon group', contributions }];
   };
 
-  const goals = roleGoals(role).map(id => lookup(GOALS, id, 'goal'));
+  const goals = roleGoals(role).map(id => { lookup(GOALS, id, 'goal'); return craftDef(craft, 'g', id); });
   for (const g of goals) {
     const collect = []; ctx.collect = collect;
     const contributions = addImpulse(evaluate(g.factors, ctx), craft, world), score = sumLines(contributions);
@@ -2083,9 +2288,9 @@ function thinkCycle(craft, world) {
   trace.winnerGoalId = winner.id;
   ctx.goalTarget = goalTargetOf(winner.id);
 
-  const goal = GOALS[winner.id];   // only the winner's tasks compete; the rest are scored for the observer in finish()
+  const goal = craftDef(craft, 'g', winner.id);   // only the winner's tasks compete; the rest are scored for the observer in finish()
   for (const tid of goal.tasks) {
-    for (const e of tasksFor(TASKS[tid], world, tie('plan ' + tid))) {
+    for (const e of tasksFor(craftDef(craft, 't', tid), world, tie('plan ' + tid))) {
       trace.tasks.push(e);
       ev('TaskEvaluated', { taskId: e.id, groupId: e.groupId, status: e.status });
     }
@@ -2099,12 +2304,12 @@ function thinkCycle(craft, world) {
   rejectEvents();
 
   const payload = best.plan.payload;
-  const def = TASKS[best.id];
+  const def = craftDef(craft, 't', best.id);
   const { inst, ended } = placeTask(craft, world, def, best.component, payload);   // D6: replaces cancels ALL tasks of the component
   for (const old of ended) ev('TaskEnded', { taskId: old.taskId, uid: old.uid, component: best.component, reason: 'replaced' });
   best.status = 'placed';
-  if (best.id === 'moveToSupply' && !ownMarker(world, craft, 'supplyHome')) { craft.missionRecharged = 0; addMarker(world, craft, 'supplyHome', craft.pos.slice(), { range: 120, lifetime: 900, assignees: [craft.id] }); }   // Home (Supply mission); the mission's recharged-energy tally starts at 0: where the craft stood when it set off
-  if (best.id === 'returnHome') placeSupplyDelivered(world, craft);   // starting home after a delivery: mark the delivery place
+  if (best.id === 'moveToSupply' && !ownMarker(world, craft, 'supplyHome')) { craft.missionRecharged = 0; addMarker(world, craft, 'supplyHome', craft.pos.slice(), { range: ap(def, 'homeRange'), lifetime: ap(def, 'homeLifetime'), assignees: [craft.id] }); }   // Home (Supply mission); the mission's recharged-energy tally starts at 0: where the craft stood when it set off
+  if (best.id === 'returnHome') placeSupplyDelivered(world, craft, def);   // starting home after a delivery: mark the delivery place
   if (payload.kind === 'marker') {   // carried out at once
     craft.lastMarkerTick = world.tick;
     addMarker(world, craft, payload.markerType, payload.point, payload);
@@ -2137,18 +2342,19 @@ function arriveHome(world, craft) {
 }
 // Supply delivered (X): put when the craft starts to return home, at the place of the delivery (where the arrived supply marker was cleared).
 // Self-assigned, 300 s, value X = energy recharged in allies since the Home marker was first placed. Only a craft that actually arrived has a delivery point.
-function placeSupplyDelivered(world, craft) {
+function placeSupplyDelivered(world, craft, def) {   // def: the craft's own Return home task
   if (!craft.deliveryPoint) return;
-  addMarker(world, craft, 'supplyDelivered', craft.deliveryPoint.slice(), { range: 300, lifetime: 300, value: Math.round(craft.missionRecharged || 0), assignees: [craft.id] });
+  addMarker(world, craft, 'supplyDelivered', craft.deliveryPoint.slice(), { range: ap(def, 'deliveredRange'), lifetime: ap(def, 'deliveredLifetime'), value: Math.round(craft.missionRecharged || 0), assignees: [craft.id] });
   craft.deliveryPoint = null;
 }
 // On arrival the delivery marker is deleted and an "arrived" marker is put where the craft stands.
-function arriveAtSupply(world, craft) {
+function arriveAtSupply(world, craft) {   // the arrived marker's size comes from the craft's own Move to supply point task
   const m = ownMarker(world, craft, 'supplyZone');
   if (!m || dist(craft.pos, m.pos) >= 1) return;
   world.markers = world.markers.filter(x => x !== m);
   craft.deliveryPoint = craft.pos.slice();   // where the delivery happens; the Supply delivered marker goes here when the craft sets off home
-  addMarker(world, craft, 'supplyArrived', craft.pos.slice(), { range: 120, lifetime: 70, assignees: [craft.id] });
+  const mv = craftDef(craft, 't', 'moveToSupply');
+  addMarker(world, craft, 'supplyArrived', craft.pos.slice(), { range: ap(mv, 'arrivedRange'), lifetime: ap(mv, 'arrivedLifetime'), assignees: [craft.id] });
 }
 const CANCELS = {
   chargedTo98: { reason: 'completed', label: () => 'energy 98 %', test: (inst, craft) => craft.energy / energyMaxOf(craft) >= 0.98 },
@@ -2186,7 +2392,7 @@ function placeTask(craft, world, def, component, payload) {
 function upkeepTasks(craft, world) {
   for (const comp of Object.keys(craft.tasks)) for (const inst of craft.tasks[comp].slice()) {
     if (world.tick >= inst.deadlineTick) { endTask(craft, world, inst, 'deadline'); continue; }
-    const def = TASKS[inst.taskId];
+    const def = craftDef(craft, 't', inst.taskId);
     for (const c of (def ? def.cancelWhen : [])) {
       const rule = lookup(CANCELS, c.id, 'cancel condition');
       if (rule.test(inst, craft, world, c)) { endTask(craft, world, inst, rule.reason, rule.label(c)); break; }
@@ -2218,10 +2424,10 @@ function hitChanceAt(d, w = CONST.weapon, visibility) {
   const byDistance = distanceChanceAt(d, w);
   return visibility == null ? byDistance : Math.min(byDistance, visibility / w.preferredVisibility);
 }
-function distanceChanceAt(d, w) {   // documentation 8.5: 100 % up to half the preferred range, -60 points per range after that, 10 % beyond twice the range
-  if (d > w.maxRange) return 0;
-  const x = d / w.preferredRange;
-  return x <= 0.5 ? 1 : x > 2 ? 0.1 : 1 - 0.6 * (x - 0.5);
+function distanceChanceAt(d, w) {   // 100 % up to the weapon's preferred range (only visibility can miss there), then a straight fall to 0 % at the maximum range (replaces documentation 8.5)
+  if (d > w.maxRange) return 0;   // physics: nothing beyond the maximum range, whatever the preferred range says
+  if (d <= w.preferredRange) return 1;
+  return 1 - (d - w.preferredRange) / (w.maxRange - w.preferredRange);   // here preferredRange < d <= maxRange, so the divisor is positive; exactly 0 at the maximum range
 }
 // A weapon fires while its target is inside the range it inherited from the running attack task (weapon.taskRange), never beyond the weapon's own
 // maximum range (physics, not behaviour). Without a task range (a target set by hand) only the maximum range limits it. No behaviour rule lives here.
@@ -2346,10 +2552,10 @@ const runTicks = (world, n) => { for (let i = 0; i < n; i++) stepTick(world); };
 // layout stream of their own (seed + 1000003), so the world's random stream (thinking offsets, ties, hits) starts untouched.
 // [ASSUMED] side A starts in the west half and side B in the east half of the map (x 300 to 2300 u from the centre line), y anywhere in +-2300 u:
 // fully random positions on the 5000 u map often put the sides further apart than anything a craft evaluates (radius 1000).
-// [ASSUMED] preferredRange 150 to 350 in steps of 50, hulls Firefly, Firefly, Mole per side.
+// [ASSUMED] preferredRange 150 to 350 in steps of 50, hulls Firefly, Firefly, Raptor per side.
 function generateSkirmish(seed) {
   const lw = makeWorld((seed | 0) + 1000003), r = () => lw.random(), defs = [];
-  for (const side of ['A', 'B']) ['Firefly', 'Firefly', 'Mole'].forEach((hull, i) => {
+  for (const side of ['A', 'B']) ['Firefly', 'Firefly', 'Raptor'].forEach((hull, i) => {
     const x = (200 + 1300 * r()) * (side === 'A' ? -1 : 1), y = -1500 + 3000 * r();
     defs.push({ id: side + (i + 1), side, hull, pos: [Math.round(x), Math.round(y)], radius: CONST.skirmishRadius,
       preferredRange: 150 + 50 * Math.floor(r() * 5), unusedDraw: r(),   // the removed preference for danger drew here; the draw stays so seeds keep their layout
@@ -2357,13 +2563,13 @@ function generateSkirmish(seed) {
   });
   return defs;
 }
-// Scenario G fleets: A has 4 Combat: Basic + 1 Scout, B has 3 Combat: Basic + 2 Scouts. The first ship of each side is a shielded Mole,
+// Scenario G fleets: A has 4 Combat: Basic + 1 Scout, B has 3 Combat: Basic + 2 Scouts. The first ship of each side is a shielded Raptor,
 // the rest are Fireflies; every ship has one Small Cannon and one Small reactor. Positions are seeded: A west, B east.
 function generateFleets(seed) {
   const lw = makeWorld((seed | 0) + 2000003), r = () => lw.random(), defs = [];
   for (const [side, frontline] of [['A', 4], ['B', 3]]) for (let i = 0; i < 5; i++) {
     const x = (400 + 500 * r()) * (side === 'A' ? -1 : 1), y = -600 + 1200 * r();
-    defs.push({ id: side + (i + 1), side, hull: i ? 'Firefly' : 'Mole', role: i < frontline ? 'frontline' : 'scout', pos: [Math.round(x), Math.round(y)],
+    defs.push({ id: side + (i + 1), side, hull: i ? 'Firefly' : 'Raptor', role: i < frontline ? 'frontline' : 'scout', pos: [Math.round(x), Math.round(y)],
       preferredRange: 150 + 50 * Math.floor(r() * 5), unusedDraw: r(),   // the removed preference for danger drew here; the draw stays so seeds keep their layout
       shields: i ? [] : ['smallShield'], modules: ['smallReactor'], groups: [{ id: 'G1', target: null, firing: false }] });
   }
@@ -2393,7 +2599,7 @@ const SCENARIOS = {
   F: { id: 'F', name: 'Scenario F: shield recharge', seed: 1, tick: 0, focus: 'R1', shots: [],
     crafts: [
       { id: 'R1', modules: ['smallReactor'], side: 'A', hull: 'Firefly', pos: [-150, 0], shields: ['smallShield'], shield: 30, lastDamageTick: 0 },
-      { id: 'R2', modules: ['smallReactor'], side: 'A', hull: 'Mole', pos: [150, 0], shields: ['smallShield', 'smallShield'], shield: 0, lastDamageTick: 0 } ],
+      { id: 'R2', modules: ['smallReactor'], side: 'A', hull: 'Raptor', pos: [150, 0], shields: ['smallShield', 'smallShield'], shield: 0, lastDamageTick: 0 } ],
     cycles: [ { label: 'recharge after 60 s without damage, 1 shield (R1) and 2 shields (R2): press Play' } ] },
   // Template for later tests of energy transfer (no enemies, crafts do not think on their own). Everything is on side A.
   // Batteries and reactors are interior-only, so the exterior slots left over after the converters and cannons stay empty.
@@ -2405,22 +2611,22 @@ const SCENARIOS = {
       { id: 'BA2', side: 'A', hull: 'Bastion', role: 'supplyDelivery', pos: [60, 0],    // 4 small batteries + 1 medium battery array (4 slots) (interior 8), 3 energy converters (exterior 6 of 7)
         modules: [...Array(4).fill('smallBattery'), 'mediumBatteryArray'],
         groups: [ { id: 'G1', weapon: 'energyConverter', zone: 'exterior' }, { id: 'G2', weapon: 'energyConverter', zone: 'exterior' }, { id: 'G3', weapon: 'energyConverter', zone: 'exterior' } ] },
-      ...[[-200, 150], [0, 180], [200, 150]].map(([x, y], i) => ({ id: 'M' + (i + 1), side: 'A', hull: 'Mole', pos: [x, y],   // 5 batteries (interior 5), 2 small cannons (exterior 2 of 4)
+      ...[[-200, 150], [0, 180], [200, 150]].map(([x, y], i) => ({ id: 'M' + (i + 1), side: 'A', hull: 'Raptor', pos: [x, y],   // 5 batteries (interior 5), 2 small cannons (exterior 2 of 4)
         modules: Array(5).fill('smallBattery'),
         groups: [ { id: 'G1', weapon: 'smallCannon', zone: 'exterior' }, { id: 'G2', weapon: 'smallCannon', zone: 'exterior' } ] })) ],
-    cycles: [ { label: 'Energy logistics: 2 Bastions with energy converters, 3 Moles with batteries and 2 small cannons each (template, no enemies)' } ] },
-  // Both sides: a Supply: Generator and a Supply: Delivery Bastion and six Moles in three pairs (side A Combat: Screening, side B Combat: Detachment), with (c1) parts (see generateEnergyCombatReactors). Crafts think on their own.
-  // Scenario J: a copy of scenario K, except that the interceptors (the side A Combat: Screening Moles) keep the default intelligence of 20.
+    cycles: [ { label: 'Energy logistics: 2 Bastions with energy converters, 3 Raptors with batteries and 2 small cannons each (template, no enemies)' } ] },
+  // Both sides: a Supply: Generator and a Supply: Delivery Bastion and six Raptors in three pairs (side A Combat: Screening, side B Combat: Detachment), with (c1) parts (see generateEnergyCombatReactors). Crafts think on their own.
+  // Scenario J: a copy of scenario K, except that the interceptors (the side A Combat: Screening Raptors) keep the default intelligence of 20.
   J: { id: 'J', name: 'Scenario J: Energy combat (c1 parts), interceptors at default intelligence', seed: 1, tick: 0, focus: 'BA2', shots: [], generate: seed => generateEnergyCombatReactors(seed, null), autoThink: true,
-    cycles: [ { label: 'Energy combat as scenario K, but the side A Combat: Screening Moles (interceptors) have the default intelligence 20 instead of 200' } ] },
+    cycles: [ { label: 'Energy combat as scenario K, but the side A Combat: Screening Raptors (interceptors) have the default intelligence 20 instead of 200' } ] },
   K: { id: 'K', name: 'Scenario K: Energy combat (c1 parts)', seed: 1, tick: 0, focus: 'BA2', shots: [], generate: seed => generateEnergyCombatReactors(seed, 200), autoThink: true,
-    cycles: [ { label: 'Energy combat, reactors only: per side a Generator and a Delivery Bastion (2 converters each) and 6 Combat: Detachment Moles (c1 cannon, c1 medium cannon, c1 shield, c1 reactor, 2 c1 batteries)' } ] }
+    cycles: [ { label: 'Energy combat, reactors only: per side a Generator and a Delivery Bastion (2 converters each) and 6 Combat: Detachment Raptors (c1 cannon, c1 medium cannon, c1 shield, c1 reactor, 2 c1 batteries)' } ] }
 };
-// Layout of scenario K (Energy combat; the base layout is shared code, there is no separate scenario): both sides field two Bastions (Supply: Generator, Supply: Delivery) plus six Combat: Detachment Moles (they advance marker by marker toward the assumed enemy).
-// [ASSUMED] side A starts at the west edge, side B at the east edge: Moles at x = -/+1500, Bastions behind them at x = -/+1700 (the generator
-// 60 u behind its own centre line point, the delivery craft 60 u in front, as in scenario I). The Moles stand in three pairs, centred at y = -CONST.combatPairCenter (top, -2185),
-// 0 (centre) and +CONST.combatPairCenter (bottom); the two Moles of a pair are CONST.combatMoleSpacing apart (230 u) along y, so A1 is at (-1500, -2300), A2 (-1500, -2070), A5 (-1500, 2070), A6 (-1500, 2300). Screen y points down, so negative y is the top.
-// A Mole: 2 small shields + 1 small reactor (interior 5 of 5), 2 small cannons (exterior 2 of 4). Everything is placed by rule, nothing is random.
+// Layout of scenario K (Energy combat; the base layout is shared code, there is no separate scenario): both sides field two Bastions (Supply: Generator, Supply: Delivery) plus six Combat: Detachment Raptors (they advance marker by marker toward the assumed enemy).
+// [ASSUMED] side A starts at the west edge, side B at the east edge: Raptors at x = -/+1500, Bastions behind them at x = -/+1700 (the generator
+// 60 u behind its own centre line point, the delivery craft 60 u in front, as in scenario I). The Raptors stand in three pairs, centred at y = -CONST.combatPairCenter (top, -2185),
+// 0 (centre) and +CONST.combatPairCenter (bottom); the two Raptors of a pair are CONST.combatRaptorSpacing apart (230 u) along y, so A1 is at (-1500, -2300), A2 (-1500, -2070), A5 (-1500, 2070), A6 (-1500, 2300). Screen y points down, so negative y is the top.
+// A Raptor: 2 small shields + 1 small reactor (interior 5 of 5), 2 small cannons (exterior 2 of 4). Everything is placed by rule, nothing is random.
 function energyCombatLayout() {
   const defs = [];
   for (const side of ['A', 'B']) {
@@ -2431,26 +2637,26 @@ function energyCombatLayout() {
     defs.push({ id: 'B' + side + '2', side, hull: 'Bastion', role: 'supplyDelivery', pos: [bx + 60, 0],   // as BA2 of scenario I
       modules: [...Array(4).fill('smallBattery'), 'mediumBatteryArray'],
       groups: [ { id: 'G1', weapon: 'energyConverter', zone: 'exterior' }, { id: 'G2', weapon: 'energyConverter', zone: 'exterior' }, { id: 'G3', weapon: 'energyConverter', zone: 'exterior' } ] });
-    [-CONST.combatPairCenter, 0, CONST.combatPairCenter].forEach((py, pair) => [-1, 1].forEach((half, k) => defs.push({ id: side + (pair * 2 + k + 1), side, hull: 'Mole', role: side === 'A' ? 'combatScreening' : 'combatDetachment',   // side A: Combat: Screening (placeholder goals), side B: Combat: Detachment
-      pos: [mx, py + half * CONST.combatMoleSpacing / 2], preferredRange: 400, shields: ['smallShield', 'smallShield'], modules: ['smallReactor'],   // 400 u: weapons fire only inside the preferred range, so it must lie inside the small cannon's reach (450 u); the standoff marker is placed at this range
+    [-CONST.combatPairCenter, 0, CONST.combatPairCenter].forEach((py, pair) => [-1, 1].forEach((half, k) => defs.push({ id: side + (pair * 2 + k + 1), side, hull: 'Raptor', role: side === 'A' ? 'combatScreening' : 'combatDetachment',   // side A: Combat: Screening (placeholder goals), side B: Combat: Detachment
+      pos: [mx, py + half * CONST.combatRaptorSpacing / 2], preferredRange: 400, shields: ['smallShield', 'smallShield'], modules: ['smallReactor'],   // 400 u: weapons fire only inside the preferred range, so it must lie inside the small cannon's reach (450 u); the standoff marker is placed at this range
       groups: [ { id: 'G1', weapon: 'smallCannon', zone: 'exterior' }, { id: 'G2', weapon: 'smallCannon', zone: 'exterior' } ] })));
   }
   return defs;
 }
 // Scenario K: the shared energy combat layout (positions, ids, roles) with (c1) parts. A1 is moved to (-1500, -1500) and A6 to (-1500, 1500).
-// Mole: (c1) Cannon + (c1) Medium Cannon (exterior 3 of 4), (c1) Shield (2) + (c1) Reactor (1) + 2 (c1) Batteries (interior 5 of 5).
+// Raptor: (c1) Cannon + (c1) Medium Cannon (exterior 3 of 4), (c1) Shield (2) + (c1) Reactor (1) + 2 (c1) Batteries (interior 5 of 5).
 // Generator Bastion: 2 Energy Converters (exterior 4 of 7), 1 (c2) Reactor (4 slots) + 4 (c1) Batteries (interior 8 of 8).
 // Delivery Bastion: 2 Energy Converters (exterior 4 of 7), 5 (c1) Batteries + 1 (c2) Battery (3 slots) (interior 8 of 8).
-function generateEnergyCombatReactors(seed, sideAIntelligence) {   // sideAIntelligence: intelligence of the side A Moles; undefined = the default (20)
+function generateEnergyCombatReactors(seed, sideAIntelligence) {   // sideAIntelligence: intelligence of the side A Raptors; undefined = the default (20)
   const moved = { A1: [-1500, -1500], A6: [-1500, 1500] };   // scenario K: A1 and A6 stand further in than the shared layout puts them (y = -/+2300)
   const conv = () => [ { id: 'G1', weapon: 'energyConverter', zone: 'exterior' }, { id: 'G2', weapon: 'energyConverter', zone: 'exterior' } ];
-  const defs = energyCombatLayout().map(d => Object.assign({}, d, moved[d.id] ? { pos: moved[d.id].slice() } : {}, d.hull === 'Mole'
+  const defs = energyCombatLayout().map(d => Object.assign({}, d, moved[d.id] ? { pos: moved[d.id].slice() } : {}, d.hull === 'Raptor'
     ? { shields: ['c1Shield'], modules: ['c1Reactor', 'c1Battery', 'c1Battery'], groups: [ { id: 'G1', weapon: 'c1Cannon', zone: 'exterior' }, { id: 'G2', weapon: 'c1MediumCannon', zone: 'exterior' } ] }
     : d.role === 'supplyGenerator'
       ? { shields: [], modules: ['c2Reactor', ...Array(4).fill('c1Battery')], groups: conv() }
       : { shields: [], modules: [...Array(5).fill('c1Battery'), 'c2Battery'], groups: conv() }));   // 5 (c1) Batteries + 1 (c2) Battery (3 slots) = interior 8 of 8
-  // Two more side A Combat: Screening Moles (A7, A8) in the same column (x = -1500) as the other Moles, in the gaps between A1 / A3 and A4 / A6; same parts as the others.
-  if (sideAIntelligence != null) for (const d of defs) if (d.side === 'A' && d.hull === 'Mole') d.intelligence = sideAIntelligence;   // scenario K: side A Moles sample 200 points per movement / marker task (default 20)
+  // Two more side A Combat: Screening Raptors (A7, A8) in the same column (x = -1500) as the other Raptors, in the gaps between A1 / A3 and A4 / A6; same parts as the others.
+  if (sideAIntelligence != null) for (const d of defs) if (d.side === 'A' && d.hull === 'Raptor') d.intelligence = sideAIntelligence;   // scenario K: side A Raptors sample 200 points per movement / marker task (default 20)
   const a1 = defs.find(d => d.id === 'A1');
   for (const [id, y] of [['A7', -800], ['A8', 800]]) defs.push(Object.assign({}, a1, { id, pos: [a1.pos[0], y], shields: a1.shields.slice(), modules: a1.modules.slice(), groups: a1.groups.map(g => Object.assign({}, g)) }));
   return defs;
@@ -2539,7 +2745,7 @@ function queueRows(craft, world) {
   return comps.map(comp => {
     const live = craft.tasks[comp].map((t, i) => ({ order: i + 1, uid: t.uid, name: taskName(t.taskId), payload: payloadText(t.payload).replace(/^ \u2192 /, ''), state: t.state,
       remaining: Number.isFinite(t.deadlineTick) ? Math.max(0, (t.deadlineTick - world.tick) * CONST.tickSeconds) : null,
-      cancel: (TASKS[t.taskId] && TASKS[t.taskId].cancelWhen.length) ? TASKS[t.taskId].cancelWhen.map(cancelLabel).join(', ') : 'none' }));
+      cancel: (TASKS[t.taskId] && TASKS[t.taskId].cancelWhen.length) ? craftDef(craft, 't', t.taskId).cancelWhen.map(cancelLabel).join(', ') : 'none' }));
     const ended = world.log.filter(e => e.type === 'TaskEnded' && e.craftId === craft.id && e.component === comp).slice(-5).reverse()
       .map(e => ({ name: taskName(e.taskId), payload: payloadText(e.payload).replace(/^ \u2192 /, ''), reason: e.reason, cause: e.cause, tick: e.tick, time: e.tick * CONST.tickSeconds }));
     return { component: comp, label: comp === 'power' ? 'power switching (override)' : comp.indexOf(':') < 0 ? comp : 'weapon group ' + comp.split(':')[1], live, ended };
@@ -2613,7 +2819,7 @@ function formulaCriteria(f, craft) {
 }
 // Sections of the hover card of one task. tr supplies the current values of the task's own (situation) factors.
 function taskCriteria(taskId, craft, tr) {
-  const t = TASKS[taskId], a = t.action, entries = tr ? allTasks(tr).filter(x => x.id === taskId) : [];
+  const t = craftDef(craft, 't', taskId), a = t.action, entries = tr ? allTasks(tr).filter(x => x.id === taskId) : [];
   const own = t.factors.flatMap(f => {
     const now = entries.map(e => ({ g: e.groupId, l: e.contributions.find(l => l.factorId === f.id) }))
       .map(x => (entries.length > 1 ? x.g + ' ' : '') + (!x.l || x.l.na ? 'not now' : 'now ' + (x.l.value > 0 ? '+' : '') + fmt2(x.l.value))).join(', ');
@@ -2630,7 +2836,7 @@ function taskCriteria(taskId, craft, tr) {
 }
 // Hover card of one goal: every factor of the goal that COULD change its score, with the value it has in the shown decision.
 function goalCriteria(goalId, craft, tr) {
-  const g = GOALS[goalId], entry = tr && tr.goals.find(x => x.id === goalId);
+  const g = craftDef(craft, 'g', goalId), entry = tr && tr.goals.find(x => x.id === goalId);
   return g.factors.flatMap(f => {
     const ls = entry ? entry.contributions.filter(l => l.factorId === f.id && !l.na) : [], sum = ls.reduce((t, l) => t + l.value, 0);
     const now = !entry ? '' : ls.length ? 'now ' + (sum > 0 ? '+' : '') + fmt2(sum) : 'not now';
@@ -2679,10 +2885,10 @@ function skirmishResult(world) {
   return { winner: sides.size ? [...sides][0] : null, tick: world.tick };
 }
 // Changes a craft's role (the select in the inspector). Takes effect at the craft's next decision. A radius of the craft's own (fixtures, scenario C)
-// belongs to the old role, so it is dropped and the new role's roleEvaluationRadius applies. The same role again changes nothing.
+// belongs to the old role, so it is dropped and the new role's roleEvaluationRadius applies; the same goes for the craft's role constants (craft.roleConst). The same role again changes nothing.
 function setRole(craft, roleId) {
   if (!ROLES[roleId]) throw new Error('unknown role ' + roleId);
-  if (craft.role !== roleId) { craft.role = roleId; delete craft.radius; }
+  if (craft.role !== roleId) { craft.role = roleId; delete craft.radius; if (craft.roleConst) { delete craft.roleConst; craft.roleConstRev = (craft.roleConstRev || 0) + 1; } }   // role constants belong to the old role
   return ROLES[roleId].roleEvaluationRadius;
 }
 // ==== END: CONTROLS ====
@@ -2878,7 +3084,7 @@ function importBundle(data) {
 // Reminder: adding, removing or renaming a SECTION or PART means updating the CLAUDE WORKING MAP at the top of the file in the same edit.
 // Shared state: the scenario loaded from the top bar. running/speed are driven by the top-bar controls of a later step.
 // ==== PART: UI/state and helpers ====
-const demo = { histTrace: null, hover: null, scrollTo: null, scenarioId: null, cycle: null, world: null, craft: null, selectedId: null, running: false, speed: 1, thinkTrace: null, thinkUntil: 0, seed: 1, thinkSecs: CONST.thinkCycleSeconds, auto: true, pauseOnThink: false, runStop: null, runKind: null, result: null, showShots: true };
+const demo = { histTrace: null, hover: null, scrollTo: null, scenarioId: null, cycle: null, world: null, craft: null, selectedId: null, running: false, speed: 1, thinkTrace: null, thinkUntil: 0, seed: 1, thinkSecs: CONST.thinkCycleSeconds, auto: true, pauseOnThink: false, runStop: null, runKind: null, result: null, showShots: true, showRoleConst: false, rcOpen: new Set() };
 const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 const $ = id => document.getElementById(id);
 
@@ -3542,6 +3748,98 @@ function renderArms() {
     : '<span class="muted">' + (c ? esc(c.id) + ' has no weapons.' : 'Select a craft to see its weapons.') + '</span>';
   if (h !== lastArmsHtml) { el.innerHTML = h; lastArmsHtml = h; }
 }
+// ==== PART: UI/role constants panel (Observer: numbers of the selected craft's role, editable for that craft only) ====
+const rcNum = v => String(+(+v).toFixed(4));
+function rcRowHtml(r) {
+  const tip = r.tip ? ' title="' + esc(r.tip).replace(/"/g, '&quot;') + '"' : '';
+  const inp = (key, v, lo, hi, st) => '<input type="number" data-rc="' + esc(key) + '" value="' + rcNum(v) + '" step="' + (st || 'any') + '"' + (lo != null ? ' min="' + lo + '"' : '') + (hi != null ? ' max="' + hi + '"' : '') + ' aria-label="' + esc(r.label || '') + '">';
+  const reset = (key, key2) => (r.changed ? '<button class="rcreset" data-rcreset="' + esc(key) + (key2 ? '|' + esc(key2) : '') + '" title="Back to the shared value">\u21BA</button>' : '');
+  if (r.pair) return '<tr' + (r.changed ? ' class="chg"' : '') + '><td class="lab"' + tip + '>' + esc(r.label) + '</td><td class="pair">' + inp(r.kx, r.x, -100000, 100000, r.unit === 's' ? 1 : null) + (r.unit ? '<span class="u"> ' + esc(r.unit) + '</span>' : '') +
+    ' \u2192 ' + inp(r.ky, r.y, -200, 200) + '</td><td class="def">' + rcNum(r.dx) + ' \u2192 ' + rcNum(r.dy) + '</td><td class="act">' + reset(r.kx, r.ky) + '</td></tr>';
+  return '<tr' + (r.changed ? ' class="chg"' : '') + '><td class="lab"' + tip + '>' + esc(r.label) + '</td><td>' + inp(r.key, r.value, r.min, r.max, r.step) + (r.unit ? '<span class="muted"> ' + esc(r.unit) + '</span>' : '') +
+    '</td><td class="def">' + rcNum(r.def) + '</td><td class="act">' + reset(r.key) + '</td></tr>';
+}
+const rcTable = rows => (rows.length ? '<table class="rctable">' + rows.map(rcRowHtml).join('') + '</table>' : '');
+function rcDetails(id, title, rows, body, extra) {
+  const open = demo.rcOpen.has(id), n = rcCount(rows), ch = rcChanged(rows);
+  return '<details class="rcg"' + (open ? ' open' : '') + '><summary data-rcg="' + esc(id) + '">' + esc(title) + '<span class="muted">' + n + ' constant' + (n === 1 ? '' : 's') + '</span>' + (ch ? '<span class="chgn">' + ch + ' changed</span>' : '') + '</summary>' + (open ? body : '') + '</details>';
+}
+function roleConstHtml(c) {
+  const groups = roleConstGroups(c), allRows = [];
+  let body = '';
+  for (const g of groups) {
+    const taskRows = g.tasks.flatMap(t => [...t.own, ...t.pick, ...t.params]), rows = g.rows.concat(taskRows);
+    allRows.push(...rows);
+    let inner = rcTable(g.rows);
+    if (g.id === 'role') inner += '<div class="muted ctlnote">Intelligence, authority and the radius are the same numbers the role gives every craft; here they are this craft\'s own.</div>';
+    for (const t of g.tasks) {
+      const trows = [...t.own, ...t.pick, ...t.params];
+      const tb = (t.own.length ? '<div class="rcsub">Should I do this? (task score)</div>' + rcTable(t.own) : '') +
+        (t.pick.length ? '<div class="rcsub">' + esc(t.pickWhat) + ' (does not change the task score)</div>' + rcTable(t.pick) : '') +
+        (t.params.length ? '<div class="rcsub">Options</div>' + rcTable(t.params) : '') +
+        (t.sharedWith ? '<div class="muted ctlnote">Scores its destination with the same numbers as ' + esc(t.sharedWith) + ' (edit them there).</div>' : '') +
+        (!trows.length && !t.sharedWith ? '<div class="muted ctlnote">No constants.</div>' : '');
+      inner += rcDetails(t.id, t.title, trows, tb);
+    }
+    if (g.taskNotes && g.taskNotes.length) inner += '<div class="muted ctlnote">Also uses (listed under an earlier goal): ' + esc(g.taskNotes.join(', ')) + '.</div>';
+    if (!g.rows.length && !g.tasks.length) inner += '<div class="muted ctlnote">No constants.</div>';
+    body += rcDetails(g.id, g.title, rows, inner);
+  }
+  const changed = rcChanged(allRows);
+  return '<div class="muted ctlnote rcnote">Numbers of the ' + esc(ROLES[c.role].name) + ' role for <b>' + esc(c.id) + '</b> only: other crafts keep the shared values. A change applies from this craft\'s next think (a new deadline from the next task it places). Flat +100 and -100 on/off factors are not listed. ' +
+    '<b>' + changed + '</b> changed.' + (changed ? '<button id="rcResetAll" title="Put every number of this craft back to the shared value">Reset all</button>' : '') + '</div>' + body;
+}
+function roleConstSection(c) {
+  return '<div class="sec rc"><label class="rcToggle" title="Show and edit the constants of this craft\'s role (factor values, curve points, deadlines, marker sizes, role settings)"><input type="checkbox" id="optRoleConst"' + (demo.showRoleConst ? ' checked' : '') + '> Role constants</label>' +
+    (demo.showRoleConst ? roleConstHtml(c) : '') + '</div>';
+}
+function rcValueOf(c, key) {
+  for (const g of roleConstGroups(c)) for (const r of [...g.rows, ...g.tasks.flatMap(t => [...t.own, ...t.pick, ...t.params])]) {
+    if (r.pair) { if (r.kx === key) return r.x; if (r.ky === key) return r.y; } else if (r.key === key) return r.value;
+  }
+  return null;
+}
+// Applies one edit of the panel to a craft. Returns the message to show.
+function applyRoleConstEdit(c, key, raw) {
+  const groups = roleConstGroups(c), flat = [];
+  for (const g of groups) { flat.push(...g.rows); for (const t of g.tasks) flat.push(...t.own, ...t.pick, ...t.params); }
+  const row = flat.find(r => (r.pair ? r.kx === key || r.ky === key : r.key === key));
+  if (!row) return 'That constant no longer applies to this craft.';
+  const v = raw === '' ? NaN : Number(raw);
+  if (!Number.isFinite(v)) return 'A number is needed.';
+  let def, lo, hi;
+  if (row.pair) {
+    const isX = row.kx === key; def = isX ? row.dx : row.dy; lo = isX ? -100000 : -200; hi = isX ? 100000 : 200;
+    if (isX) {   // curve x values must keep increasing
+      const base = key.slice(0, key.lastIndexOf('/points/') + 8), i = +key.slice(base.length).split('/')[0];
+      const xs = flat.filter(r => r.pair && r.kx.startsWith(base)).sort((a, b) => +a.kx.slice(base.length).split('/')[0] - +b.kx.slice(base.length).split('/')[0]).map(r => r.x);
+      if ((i > 0 && !(v > xs[i - 1])) || (i < xs.length - 1 && !(v < xs[i + 1]))) return 'The x values of a curve must increase from point to point.';
+    }
+  } else { def = row.def; lo = row.min; hi = row.max; }
+  if (lo != null && v < lo) return 'The lowest allowed value is ' + lo + '.';
+  if (hi != null && v > hi) return 'The highest allowed value is ' + hi + '.';
+  if (row.param) { const p = row.param, k = key; if (v === def) { if (p.field) p.reset(c); else setRoleConst(c, k, null); } else if (p.field) p.set(c, v); else setRoleConst(c, k, v); c.roleConstRev = (c.roleConstRev || 0) + 1; }
+  else setRoleConst(c, key, v === def ? null : v);
+  return '';
+}
+function resetRoleConst(c, keys) {
+  for (const key of keys) {
+    if (key.startsWith('p:')) { const p = roleParamOf(key.slice(2)); if (p && p.field) p.reset(c); else setRoleConst(c, key, null); }
+    else setRoleConst(c, key, null);
+  }
+}
+$('inspector').addEventListener('click', e => {
+  const sum = e.target.closest && e.target.closest('summary[data-rcg]');
+  if (sum) { e.preventDefault(); const id = sum.dataset.rcg; if (demo.rcOpen.has(id)) demo.rcOpen.delete(id); else demo.rcOpen.add(id); dirty = true; return; }
+  const c = selectedCraft(); if (!c) return;
+  const rb = e.target.closest && e.target.closest('[data-rcreset]');
+  if (rb) { resetRoleConst(c, rb.dataset.rcreset.split('|')); note(c.id + ': constant set back to the shared value'); dirty = true; return; }
+  if (e.target.id === 'rcResetAll') {
+    const all = []; for (const g of roleConstGroups(c)) { const rows = [...g.rows, ...g.tasks.flatMap(t => [...t.own, ...t.pick, ...t.params])]; for (const r of rows) if (r.changed) all.push(...(r.pair ? [r.kx, r.ky] : [r.key])); }
+    resetRoleConst(c, all); if (c.roleConst) { delete c.roleConst; c.roleConstRev = (c.roleConstRev || 0) + 1; }
+    note(c.id + ': every role constant is back to the shared value'); dirty = true;
+  }
+});
 function renderInspector(now) {
   const el = $('inspector'); if (!el) return;
   const ae = typeof document !== 'undefined' ? document.activeElement : null;
@@ -3561,6 +3859,7 @@ function renderInspector(now) {
         row('visibility', visibilityOf(demo.world, c).toFixed(0) + ' (base ' + hull.visibility + ')') +
         '</table>' +
         '<div class="slotstrip">' + slotCellsHtml(c.hull, mountsOf(c)) + '</div>' +
+        roleConstSection(c) +
         categoryKeyHtml() + '<div class="sec"><h3>Thinking</h3>' + thinkingHtml(c, now) + '</div>' +
         '<div class="sec"><h3>' + (demo.histTrace ? 'Decision (historical)' : 'Latest decision') + '</h3><div class="decision' + (decisionCategory(traceOf(c)) ? ' cat-' + decisionCategory(traceOf(c)) : '') + '"' + catTitle(decisionCategory(traceOf(c))) + '>' + (traceOf(c) ? catSquare(goalSquareCategory(traceOf(c))) + esc(describeDecision(traceOf(c))) + ' <span class="muted">(tick ' + traceOf(c).tick + ', ' + traceOf(c).time.toFixed(1) + ' s)</span><div>Craft position at decision: <b>' + traceOf(c).pos.map(v => v.toFixed(0)).join(', ') + '</b></div>' : '<span class="muted">no decision yet</span>') + '</div>' + decisionLogHtml(c) + '</div>' +
         '<div class="sec"><h3>Goals</h3>' + goalsHtml(traceOf(c)) + '<div class="muted" style="margin-top:4px">Click a goal to show its contribution lines.</div></div>' +
@@ -3572,6 +3871,7 @@ function renderInspector(now) {
     }
   }
   if (h !== lastInspectorHtml) { patchPanel(el, h); lastInspectorHtml = h; }
+  for (const inp of el.querySelectorAll('input[data-rc]')) if (inp !== document.activeElement && inp.value !== inp.getAttribute('value')) inp.value = inp.getAttribute('value');   // a number edited earlier must follow later resets
   refreshGoalPop();
   const imp = $('inImpulsive'), shown = selectedCraft();   // the patched input keeps a typed value, so set it for the craft now shown
   if (imp && shown && imp !== document.activeElement) imp.value = shown.impulsive;
@@ -3583,6 +3883,14 @@ $('inspector').addEventListener('change', e => {
     const c = selectedCraft(); if (!c) return;
     c.impulsive = toImpulsive(t.value === '' ? c.impulsive : t.value); t.value = c.impulsive;
     note(c.id + ' impulsive is now ' + c.impulsive + ': it applies from its next think'); dirty = true; return;
+  }
+  if (t.id === 'optRoleConst') { demo.showRoleConst = !!t.checked; dirty = true; return; }
+  if (t.dataset && t.dataset.rc) {   // one number of the Role constants panel, for the selected craft only
+    const c = selectedCraft(); if (!c) return;
+    const why = applyRoleConstEdit(c, t.dataset.rc, t.value);
+    if (why) note(c.id + ': ' + why); else note(c.id + ': role constant changed, it applies from its next think');
+    const now = rcValueOf(c, t.dataset.rc); if (now != null) t.value = rcNum(now);   // a refused edit goes back to the number in force
+    dirty = true; renderInspector(performance.now()); return;
   }
   if (t.id !== 'selRole') return;
   const c = selectedCraft(); if (!c) return;
@@ -3871,7 +4179,7 @@ $('spHull').innerHTML = options(HULLS); $('spRole').innerHTML = options(ROLES);
 // The values are those of the crafts of scenario J (see energyCombatLayout and generateEnergyCombatReactors); a field a preset does not name takes the craft default of addCraft.
 const PRESET_BASE = { preferredRange: 500, powerManagementAutonomy: 0, opportunism: 1, caution: 1, aggression: 1, overguarding: 1, highValueThreshold: 500, impulsive: CONST.impulsive, authority: null, inAsteroidField: false };
 const SPAWN_PRESETS = {
-  standardCombat: { name: 'Standard combat (Mole)', hull: 'Mole', role: 'combatDetachment', preferredRange: 400,   // a scenario J Mole: 400 u preferred range
+  standardCombat: { name: 'Standard combat (Raptor)', hull: 'Raptor', role: 'combatDetachment', preferredRange: 400,   // a scenario J Raptor: 400 u preferred range
     mounts: [['c1Cannon', 'exterior'], ['c1MediumCannon', 'exterior'], ['c1Shield', 'interior'], ['c1Reactor', 'interior'], ['c1Battery', 'interior'], ['c1Battery', 'interior']] },
   generator: { name: 'Generator (Bastion)', hull: 'Bastion', role: 'supplyGenerator',   // the scenario J Supply: Generator Bastion
     mounts: [['energyConverter', 'exterior'], ['energyConverter', 'exterior'], ['c2Reactor', 'interior'], ['c1Battery', 'interior'], ['c1Battery', 'interior'], ['c1Battery', 'interior'], ['c1Battery', 'interior']] },
@@ -3969,7 +4277,7 @@ function setPath(root, path, v) { const k = path.split('.'), last = k.pop(); k.r
 const PARAMS = [
   ['CONST.defaultTaskDeadline', 'default task deadline (s)', 1, 'live'], ['CONST.goalMinScore', 'goalMinScore', 1, 'live'], ['CONST.taskMinScore', 'taskMinScore', 1, 'live'],
   ['CONST.intelligence', 'intelligence (samples = 2 x)', 1, 'on Reset'], ['CONST.impulsive', 'impulsive of new crafts (0 to 100)', 1, 'on Reset'],
-  ['CONST.combatMoleSpacing', 'scenario K: distance between paired Moles (u)', 50, 'on Reset'], ['CONST.combatPairCenter', 'scenario K: distance of the outer pairs from the centre line (u)', 50, 'on Reset'], ['CONST.skirmishRadius', 'scenario C radius (u)', 100, 'live'], ['CONST.mapClamp', 'clamp sample points to map (1/0)', 1, 'live'],
+  ['CONST.combatRaptorSpacing', 'scenario K: distance between paired Raptors (u)', 50, 'on Reset'], ['CONST.combatPairCenter', 'scenario K: distance of the outer pairs from the centre line (u)', 50, 'on Reset'], ['CONST.skirmishRadius', 'scenario C radius (u)', 100, 'live'], ['CONST.mapClamp', 'clamp sample points to map (1/0)', 1, 'live'],
   ['CONST.shieldDeflectionFraction', 'shield deflection max (share of capacity)', 0.05, 'live'],
   ['CONST.markerCooldownSeconds', 'marker penalty fades over (s)', 5, 'live'],
   ['CONST.markerRange', 'marker range (u)', 50, 'new markers'], ['CONST.markerLifetimeSeconds', 'marker lifetime (s)', 10, 'new markers'], ['CONST.markerSafeValue', 'safe marker value', 0.1, 'new markers'],
@@ -3978,8 +4286,9 @@ const PARAMS = [
 
 ];
 const ASSUMED_S5 = [
-  'Take position marker (Combat: Detachment): range CONST.positionMarkerRange (300 u), lifetime CONST.positionMarkerLifetime (90 s: a Mole covers about 8 u/s, a 600 u step takes about 75 s), the creator as its only assignee. Every craft of the side that has it in its radius knows it, whoever placed it. The advance marker task samples points over the role radius, scores progress toward the assumed enemy (-80 at 300 u backwards, -20 at 0, +30 at 300 u forward, +60 at 600 u) and a step of about 600 u (best near 600 u), and places a marker only on a point that scores above 0. Detachment: Marking lists the task.',
-  'Combat: Detachment role (scenario K Moles, preferred range 400 u): goals Marking (energy high 0 to +20, advance duty +50, -80 per live Take position marker, -100 each when recharging or in danger), Movement (same energy and -100s, duty +30, -40 when standing at a marker border, -60 deep inside) and Fire (its own copy of the attack task, without the 5-hit cancel rule of Combat: Basic; Basic attack factors; enemies count 60 at 250 u, 30 at 500 u, 0 from 800 u; -100 when every weapon has a target, -60 while an attack order runs). Only the winning goal places tasks, so the marker, in-position and attack signals sit on the goals too (softer), otherwise a goal could win a cycle just to have every task rejected, and in contact Fire would win every cycle and starve the marker goals. The unit that thinks first places the marker; the live marker makes Marking negative for its neighbours, so their Movement wins and Move to Take position marker samples points inside the closest marker (points among a crowd of enemies cannot be chosen). Inside the marker the task scores -70 to -90 and the craft waits. Contact: strength is craft.odds (own share of the nearby strength); 0.75 is a decisive 3 against 1. At 0.75 or more the advance marker keeps going (with a mild pull to the preferred range from the enemy, so units press in without overrunning). Below it the advance marker falls to -80 at 0.6, and the standoff marker (+60 at 0.6, 0 at 0.75, -60 at 0.9; -100 without an enemy) places the next marker at the preferred range from the focus enemy (peak +80 at 1 range; enemy crowd -25 each, far steps penalised). The units hold there and trade fire; hits, energy and danger then bring a unit out through Self preserving (+100 in danger, up to +25 at low energy, -100 on the marching goals), which, like Power management, overrides it all. Parity is accepted: nothing forces a fight to end.',
+  'Role constants (Observer tab, checkbox under the craft\'s stats, off by default): lists every number of the selected craft\'s role: factor values and curve points of its goals, tasks, point and candidate scoring, deadlines, hit counts, marker sizes and lifetimes, a few role settings, and the optional arguments of some inputs (energy share, generation limit, enemy pressure, ...). Flat, per-object and count-zero factors of exactly +100 or -100 are on/off switches and are not listed. An edit belongs to that craft only (craft.roleConst): the craft then reads private copies of the goals and tasks, all other crafts keep the shared definitions and the Constructor library is not changed. Changing the craft\'s role drops its role constants. Numbers that used to be literals in the code (supply marker ranges and lifetimes 120 / 900 / 70 / 300 s, Supply zone 110 u, enemy pressure 600 / 425 u, energy 25 %, cluster share 80 %, power draw stop at 80 %) are now action options or optional arguments with the old value as default.',
+  'Take position marker (Combat: Detachment): range CONST.positionMarkerRange (300 u), lifetime CONST.positionMarkerLifetime (90 s: a Raptor covers about 8 u/s, a 600 u step takes about 75 s), the creator as its only assignee. Every craft of the side that has it in its radius knows it, whoever placed it. The advance marker task samples points over the role radius, scores progress toward the assumed enemy (-80 at 300 u backwards, -20 at 0, +30 at 300 u forward, +60 at 600 u) and a step of about 600 u (best near 600 u), and places a marker only on a point that scores above 0. Detachment: Marking lists the task.',
+  'Combat: Detachment role (scenario K Raptors, preferred range 400 u): goals Marking (energy high 0 to +20, advance duty +50, -80 per live Take position marker, -100 each when recharging or in danger), Movement (same energy and -100s, duty +30, -40 when standing at a marker border, -60 deep inside) and Fire (its own copy of the attack task, without the 5-hit cancel rule of Combat: Basic; Basic attack factors; enemies count 60 at 250 u, 30 at 500 u, 0 from 800 u; -100 when every weapon has a target, -60 while an attack order runs). Only the winning goal places tasks, so the marker, in-position and attack signals sit on the goals too (softer), otherwise a goal could win a cycle just to have every task rejected, and in contact Fire would win every cycle and starve the marker goals. The unit that thinks first places the marker; the live marker makes Marking negative for its neighbours, so their Movement wins and Move to Take position marker samples points inside the closest marker (points among a crowd of enemies cannot be chosen). Inside the marker the task scores -70 to -90 and the craft waits. Contact: strength is craft.odds (own share of the nearby strength); 0.75 is a decisive 3 against 1. At 0.75 or more the advance marker keeps going (with a mild pull to the preferred range from the enemy, so units press in without overrunning). Below it the advance marker falls to -80 at 0.6, and the standoff marker (+60 at 0.6, 0 at 0.75, -60 at 0.9; -100 without an enemy) places the next marker at the preferred range from the focus enemy (peak +80 at 1 range; enemy crowd -25 each, far steps penalised). The units hold there and trade fire; hits, energy and danger then bring a unit out through Self preserving (+100 in danger, up to +25 at low energy, -100 on the marching goals), which, like Power management, overrides it all. Parity is accepted: nothing forces a fight to end.',
   'Assumed enemy position: every craft knows a random point on the enemy side of the map border (side A deploys left, so its point is on the right edge; side B the other way round). It is drawn from a hash of the world seed and the craft id, not from the main random stream, so no seeded scenario changes.',
   'Hunt down (Combat: Advanced): every enemy in the radius is scored (Opportunity, Distance, Kill chance, Danger); the best one is the goal\'s target. Danger: enemies within our distance to the target of the target, summed damage they could output before their energy falls to 20 % (damage per second x time, the time limited by usable energy over the net drain and by 180 s; no hit chance), compared with our shield + hull: 0 up to 30 % of our max shield, -80 at 3 x (shield + hull), straight between; times caution; not capped at 100. Shield high: +10 above 70 % shield. Besides the requested factors the goal carries the standard -100 for needs to recharge, must escape danger and no enemy present. Engage at preferred range (Hunt down) moves in a straight line to the point at the preferred range from the target (no move within 10 u of it, an assumed tolerance; deadline 600 s). Attack target at distance orders the target to one weapon group per cycle (deadline 240 s); a group is held back (-100) while an armed group with a longer aim time is not yet on the target. The request says both "lowest aim time first" and "slowest to aim first"; the slowest to aim go first.',
   'Impulsive (0 to 100, default 5): each goal and task evaluation adds a random amount from -impulsive to +impulsive, drawn anew every decision. It counts for eligibility, ranking and the placing threshold, so a high value can override penalties of -100. Sample points and candidate targets get no roll.',
@@ -3988,10 +4297,10 @@ const ASSUMED_S5 = [
   'Close to map border: -50 at the border, 0 from 500 u away (move sample points only).',
   'Combat: Screening, Intercept goal (aggression): Enemies approaching 0 to +100 (0 when the enemy closest to the high value asset is at the evaluation range, +100 when the enemy with the longest weapon range is at that range from the asset; +100 at once when an enemy at the border of the evaluation range can reach the asset). Tasks: Interception marker (goal chosen +40, no marker assigned to the asset +40, a marker assigned to the asset placed less than 90 s ago -90) puts a 100 u marker, value = ship cost of the asset, on the line from the asset to the enemy with the longest weapon range, at 130 % of that range from the asset; Interception course (no marker -100, marker +40) samples points: +100 at the marker centre falling to 0 at the craft\'s own maximum weapon range, plus +60 at 1 u from the asset falling to 0 at 2200 u; Attack: interception (not moving -20, Interception course active +80) gives each weapon group the enemy with the highest hit chance (lowest of the group\'s weapons) x enemy ship cost x enemy maximum range - distance of the enemy to the asset; negative values may be chosen. Screen also gets Enemy detected -40.',
   'Combat: Screening, Screen goal (movement): -30 without a Cover marker of its own (no cover zone), +25 with one. Its task Guard position (\"Goal chosen\" +100) samples points over the role radius and scores them: inside its own guard zone +100, outside +99 at 1 u from the zone border fading to 0 at 1100 u (half the radius), and Close to map border -25 at 1 u to 0 at 300 u. Points scoring 0 or less are skipped (the action flag positiveOnly); with none left the task is vetoed and the thinking cycle is wasted. Place Cover marker has the same Close to map border factor.',
-  'Weapons: distance chance from documentation 8.5 (0 beyond maximum range). Aim once per target, then fire and cool down; a new target is aimed at anew. Damage is in hull points; a craft at 0 is removed.',
+  'Weapons: distance chance is 100 % up to the weapon\'s preferred range and falls in a straight line to 0 % at its maximum range (this replaces documentation 8.5: half the preferred range, -60 points per range, 10 % floor). Aim once per target, then fire and cool down; a new target is aimed at anew. Damage is in hull points; a craft at 0 is removed.',
   'Visibility (documentation 8.6 to 8.8): the figures above are the distance chance. The final chance is the lower of it and target visibility / preferred target visibility. Every shot multiplies the shooter\'s visibility. Fixtures A and B keep their given hit chances in decisions, but their shots use this rule.',
-  'Hull data from the project facts: Firefly speed 10 u/s, cost 100, danger zone small 100 / large 250; Mole 8.33 u/s, cost 200, small 150 / large 300. Hull points (Firefly 100, Mole 200) are assumed. Bastion (class 2): 300 hull points, visibility 5200, 7 exterior and 8 interior slots, energy 140, speed 7.5 u/s, cost 600; its move upkeep (0.2), danger zones (200 / 350) and icon are assumed. Energy upkeep while moving: Firefly 0, Mole 0.15, Bastion 0.2 per second. All other hulls and all components are class 1 (assumed); class has no effect on the rules yet.',
-  '(c1) parts (Spawn and Balance tabs): a separate energy model from the balancing simulation, added next to the default parts, which are unchanged. (c1) Cannon: damage 25, 16 energy per shot, upkeep 0.05. (c1) Medium Cannon: damage 90, preferred range 150, 24 energy per shot, upkeep 0.05. (c1) Shield: upkeep 0.15, 0.1 more while recharging. (c1) Reactor: 0.35 energy per second. (c1) Battery: +100 energy. Reference Mole: (c1) Cannon, (c1) Medium Cannon, (c1) Shield, (c1) Reactor and two (c1) Batteries (capacity 335).',
+  'Hull data from the project facts: Firefly speed 10 u/s, cost 100, danger zone small 100 / large 250; Raptor 8.33 u/s, cost 200, small 150 / large 300. Hull points (Firefly 100, Raptor 200) are assumed. Bastion (class 2): 300 hull points, visibility 5200, 7 exterior and 8 interior slots, energy 140, speed 7.5 u/s, cost 600; its move upkeep (0.2), danger zones (200 / 350) and icon are assumed. Energy upkeep while moving: Firefly 0, Raptor 0.15, Bastion 0.2 per second. All other hulls and all components are class 1 (assumed); class has no effect on the rules yet.',
+  '(c1) parts (Spawn and Balance tabs): a separate energy model from the balancing simulation, added next to the default parts, which are unchanged. (c1) Cannon: damage 25, 16 energy per shot, upkeep 0.05. (c1) Medium Cannon: damage 90, preferred range 150, 24 energy per shot, upkeep 0.05. (c1) Shield: upkeep 0.15, 0.1 more while recharging. (c1) Reactor: 0.35 energy per second. (c1) Battery: +100 energy. Reference Raptor: (c1) Cannon, (c1) Medium Cannon, (c1) Shield, (c1) Reactor and two (c1) Batteries (capacity 335).',
   'Under cover is always false (no asteroid field in the demo); the factor appears in the trace as "n/a".',
   'Every task is judged by its own factors alone (score above 0). Point and candidate scores only choose where to go or whom to shoot.',
   'Combat: Basic role: odds = own strength / all strength in the radius (strength = square root of (hull points + shield charge) x damage per second, less for distant crafts; an offline craft counts as 0); hull points, shield charge, power state and weapons of visible crafts are assumed known. A contact is remembered for 90 s. ' +
@@ -4028,7 +4337,7 @@ const ASSUMED_BUILD = [
   'The think-cycle field changes the cycle length at once; offsets are redrawn on Reset, on load, or when thinking is switched on.',
   'Think now never changes a craft\'s own schedule.',
   'The seed field is an integer applied on Reset or Enter; picking a scenario resets it to that scenario\'s own seed.',
-  'Scenario C layout: side A starts in the west, side B in the east (x 200 to 1500 u from the centre line, y within +-1500 u); hulls Firefly, Firefly, Mole per side; preferredRange 150 to 350 (steps of 50) drawn from a layout stream of their own (seed + 1000003). Fully random positions on the 5000 u map left the sides out of each other\'s radius for most of a run.',
+  'Scenario C layout: side A starts in the west, side B in the east (x 200 to 1500 u from the centre line, y within +-1500 u); hulls Firefly, Firefly, Raptor per side; preferredRange 150 to 350 (steps of 50) drawn from a layout stream of their own (seed + 1000003). Fully random positions on the 5000 u map left the sides out of each other\'s radius for most of a run.',
   'Randomly sampled move points are clamped to the map square (the spec has no map edge; without it scouts drifted off the map). Injected fixture points are used as given. Switch off with the clamp parameter.',
   'Scenario C ends when one side has no craft left; there is no time limit.',
   'Loading any scenario keeps "crafts think on their own" on unless you have unticked it.',
@@ -4060,7 +4369,7 @@ function setParam(path, v) {
   paramsChanged();
 }
 // ---- side panel tabs and the Balance tab ----
-const LIMITS = { combatMoleSpacing: [0, 2000], combatPairCenter: [0, 2400], class: [1, 10], amount: [0, 1e6], recharge: [0, 1e6], energyUpkeep: [0, 1e6], shotEnergy: [0, 1e6], moveUpkeep: [0, 1e6], regenEnergy: [0, 1e6], energyMax: [0, 1e6], generation: [0, 1e6], impulsive: [0, 100], markerCooldownSeconds: [1, 3600], markerRange: [0, 5000], markerLifetimeSeconds: [1, 3600], markerSafeValue: [0, 10], iconSize: [2, 30], hp: [1, 1e6], speed: [0, 1000], cost: [0, 1e6], dangerSmall: [0, 5000], dangerLarge: [0, 5000],
+const LIMITS = { combatRaptorSpacing: [0, 2000], combatPairCenter: [0, 2400], class: [1, 10], amount: [0, 1e6], recharge: [0, 1e6], energyUpkeep: [0, 1e6], shotEnergy: [0, 1e6], moveUpkeep: [0, 1e6], regenEnergy: [0, 1e6], energyMax: [0, 1e6], generation: [0, 1e6], impulsive: [0, 100], markerCooldownSeconds: [1, 3600], markerRange: [0, 5000], markerLifetimeSeconds: [1, 3600], markerSafeValue: [0, 10], iconSize: [2, 30], hp: [1, 1e6], speed: [0, 1000], cost: [0, 1e6], dangerSmall: [0, 5000], dangerLarge: [0, 5000],
   preferredRange: [1, 5000], maxRange: [1, 5000], exterior: [0, 32], interior: [0, 32], slots: [1, 16], fireInterval: [0.1, 600], damage: [0, 1e6], aimTime: [0, 600], transferRate: [0, 1e6],
   visibility: [1, 1e7], visibilityIncrease: [0, 10], preferredVisibility: [1, 1e7], visibilityHoldSeconds: [0, 600], visibilityDecaySeconds: [0.1, 600] };
 const SLOT_FIELDS = new Set(['class', 'exterior', 'interior', 'slots']);   // whole numbers only

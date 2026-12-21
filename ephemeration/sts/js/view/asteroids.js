@@ -1,0 +1,409 @@
+/* Asteroid fields, ported from the visual demo: cuboid rock and ice asteroids in four size classes, own sun light, heat / halo / scorch / ice vapour on hits,
+   ships shoving rocks away (rubber band home), blast impulse, bloom disintegration. Visual only; rules are in sim/environment.js. Numbers: catalog view.asteroids.
+   World axes: x = map x, y = height, z = -map y. */
+(function (root) {
+  'use strict';
+  const STS = root.STS = root.STS || {};
+  STS.view = STS.view || {};
+
+  const ICE_PARTS = [[-0.18, -0.12, 0, 0.64, 0.76, 0.70], [0.20, 0.10, -0.08, 0.60, 0.80, 0.58], [0, -0.22, 0.20, 0.50, 0.50, 0.60]];   // cx cy cz sx sy sz
+
+  function createAsteroids(ctx) {
+    const T = ctx.T, V3 = T.Vector3, A = STS.data.view.asteroids, HOVER = ctx.hover, fx = ctx.fx, ships = ctx.ships, group = ctx.group;
+    const PUSH = A.push, BL = A.blast, HT = A.heat, ICE = A.ice;
+    const clamp = (v, a, b) => Math.min(b, Math.max(a, v)), sstep = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
+    const rand = (a, b) => a + Math.random() * (b - a);
+    const rndVec = () => new V3(rand(-1, 1), rand(-1, 1), rand(-1, 1)).normalize();
+
+    // ---- materials. The rocks have the demo's own sun and ambient light; ships keep the game's lights (point flashes reach both).
+    const L = A.light, az = L.azimuth * Math.PI / 180, el = L.elevation * Math.PI / 180;
+    const uniforms = {
+      uAstSunW: { value: new V3(Math.cos(el) * Math.sin(az), Math.sin(el), Math.cos(el) * Math.cos(az)) },
+      uAstSun: { value: new T.Color(L.sunColor).multiplyScalar(L.sunInt) }, uAstAmb: { value: new T.Color(L.ambColor).multiplyScalar(L.ambInt) },
+      uHeatC: { value: new T.Color(HT.glow) }
+    };
+    function patch(mat, heat) {
+      mat.onBeforeCompile = sh => {
+        Object.assign(sh.uniforms, uniforms);
+        const lights = T.ShaderChunk.lights_fragment_begin
+          .replace('directionalLight = directionalLights[ i ];', 'directionalLight = directionalLights[ i ];\n directionalLight.direction = normalize( ( viewMatrix * vec4( uAstSunW, 0.0 ) ).xyz ); directionalLight.color = uAstSun;')
+          .replace(/ambientLightColor/g, 'uAstAmb');
+        sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform vec3 uAstSunW, uAstSun, uAstAmb, uHeatC;' + (heat ? '\nvarying float vHeat;' : ''))
+          .replace('#include <lights_fragment_begin>', lights);
+        if (heat) {
+          sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float aHeat;\nvarying float vHeat;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvHeat = aHeat;');
+          sh.fragmentShader = sh.fragmentShader.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += uHeatC * vHeat;');
+        }
+      };
+      mat.customProgramCacheKey = () => 'asteroid' + (heat ? '-heat' : '');
+      return mat;
+    }
+    const iceEnv = (() => {                        // small procedural sky box for the ice to reflect
+      const faces = [];
+      for (let f = 0; f < 6; f++) {
+        const c = document.createElement('canvas'); c.width = c.height = 128; const g = c.getContext('2d'), gr = g.createLinearGradient(0, 0, 0, 128);
+        const stops = f === 2 ? ['#dff4ff', '#9fd2ee'] : f === 3 ? ['#0b1a28', '#050b12'] : ['#bfe6fa', '#4f86a8', '#0c1d2c'];
+        stops.forEach((s, i) => gr.addColorStop(i / (stops.length - 1), s)); g.fillStyle = gr; g.fillRect(0, 0, 128, 128);
+        if (f !== 2 && f !== 3) { g.fillStyle = 'rgba(255,255,255,0.95)'; g.fillRect(20 + f * 9, 18, 34, 14); g.fillStyle = 'rgba(255,255,255,0.6)'; g.fillRect(78, 50 + f * 3, 22, 8); }
+        faces.push(c);
+      }
+      const t = new T.CubeTexture(faces); t.needsUpdate = true; return t;
+    })();
+    const rockMat = patch(new T.MeshStandardMaterial({ color: new T.Color().setScalar(A.rock.bright), roughness: A.rock.roughness, metalness: 0.05 }), true);
+    const iceMat = patch(new T.MeshStandardMaterial({ color: new T.Color().setScalar(ICE.bright), roughness: 0.12, metalness: 0.15, envMap: iceEnv, envMapIntensity: ICE.reflect, emissive: 0x2c7a94, emissiveIntensity: ICE.glow }), false);
+
+    function iceGeo() {
+      const pos = [], nor = [], uv = [], idx = []; let base = 0;
+      for (const [cx, cy, cz, sx, sy, sz] of ICE_PARTS) {
+        const b = new T.BoxGeometry(sx, sy, sz); b.translate(cx, cy, cz);
+        pos.push(...b.attributes.position.array); nor.push(...b.attributes.normal.array); uv.push(...b.attributes.uv.array);
+        for (const i of b.index.array) idx.push(i + base); base += b.attributes.position.count; b.dispose();
+      }
+      const g = new T.BufferGeometry();
+      g.setAttribute('position', new T.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new T.Float32BufferAttribute(nor, 3)); g.setAttribute('uv', new T.Float32BufferAttribute(uv, 2)); g.setIndex(idx);
+      return g;
+    }
+
+    // ---- fields
+    let areas = [], fields = [], shots = [], queue = [], emitters = [], marks = [], ghosts = [], stamp = 0, clock = 0;
+    const last = new Map();                        // ship id -> last position, for its velocity
+    const M4 = new T.Matrix4(), P = new V3();
+    const setInst = a => { a.mesh.setMatrixAt(a.i, M4.compose(P.set(a.x + a.ox, a.y + a.oy, a.z + a.oz), a.q, a.dims)); a.mesh.instanceMatrix.needsUpdate = true; };
+
+    function rockColor(a) {
+      return a.ice ? new T.Color().setHSL(0.5 + 0.03 * a.col, 0.15 + 0.6 * ((a.col * 5.7) % 1), 0.8 + 0.14 * ((a.col * 7.3) % 1))
+        : new T.Color(A.rock.colorA).lerp(new T.Color(A.rock.colorB), (a.col * 7.3) % 1);
+    }
+    function fill(area) {
+      const seed = String(area.seed !== undefined ? area.seed : 1), rng = STS.mapdef.rng(area.seed !== undefined ? area.seed : 1), iceRng = STS.mapdef.rng(Number(seed) + 7919);
+      const n = area.count !== undefined ? area.count : Math.round(Math.PI * area.r * area.r * A.density);
+      const f = { x: area.x, z: -area.y, r: area.r * (area.shape === 'square' ? Math.SQRT2 : 1), rocks: [], meshes: [], maxRb: 1, dispMax: 0, moving: new Set(), hot: new Set() };
+      const opt = (k, d) => area[k] !== undefined ? area[k] : d;
+      const h0 = opt('h0', A.h0), h1 = opt('h1', A.h1), highPct = opt('highPct', A.highPct), bigHigh = opt('bigHigh', A.bigHigh);
+      f.returns = area.returns !== false;
+      // a height inside [lo, hi]: uniform, or (with a density plane) triangular with its peak on that plane
+      const height = (lo, hi) => {
+        const u = rng();
+        if (area.dense === undefined || hi - lo < 1e-6) return lo + u * (hi - lo);
+        const m = clamp(area.dense, lo, hi), w = hi - lo;
+        return u < (m - lo) / w ? lo + Math.sqrt(u * w * (m - lo)) : hi - Math.sqrt((1 - u) * w * (hi - m));
+      };
+      const shares = opt('mix', A.classes.map(c => c.share)), total = shares.reduce((s, v) => s + v, 0) || 1;
+      const cnt = shares.map(v => Math.floor(n * v / total)); cnt[shares.indexOf(Math.max(...shares))] += n - cnt.reduce((s, v) => s + v, 0);
+      const ice = Array.from({ length: n }, (_, i) => i < Math.round(n * opt('iceShare', A.iceShare)));
+      for (let i = n - 1; i > 0; i--) { const j = Math.floor(iceRng() * (i + 1)); const t = ice[i]; ice[i] = ice[j]; ice[j] = t; }
+      const grid = new Map(), cell = 130, lists = new Map(); let gi = 0;
+      for (let k = A.classes.length - 1; k >= 0; k--) {          // biggest first, so they find room
+        const C = A.classes[k];
+        for (let i = 0; i < cnt[k]; i++) {
+          const s0 = C.min + rng() * (C.max - C.min), dims = new V3(s0 * (0.7 + 0.6 * rng()), s0 * (0.7 + 0.6 * rng()), s0 * (0.7 + 0.6 * rng()));
+          const isIce = ice[gi++], u1 = rng(), u2 = rng(), u3 = rng(), s1 = Math.sqrt(1 - u1), s2 = Math.sqrt(u1);
+          const q = new T.Quaternion(s1 * Math.sin(6.2832 * u2), s1 * Math.cos(6.2832 * u2), s2 * Math.sin(6.2832 * u3), s2 * Math.cos(6.2832 * u3));
+          const rc = (dims.x + dims.y + dims.z) / 6 * 1.15;
+          let band = [h0, h1]; const ceil = C.key === 'L' ? HOVER : C.key === 'X' ? 0 : null;
+          if (rng() < highPct / 100) band = [A.highMin, A.highMax];
+          else if (ceil !== null && band[0] < ceil && band[1] > ceil) band = rng() < bigHigh / 100 ? [ceil, band[1]] : [band[0], ceil];
+          let pos = null;
+          for (let tries = 0; tries < 8 && !pos; tries++) {
+            const u = rng(), v = rng(), square = area.shape === 'square', rad = area.r * Math.sqrt(v);
+            const x = f.x + (square ? (u * 2 - 1) * area.r : Math.cos(u * 6.2832) * rad), z = f.z + (square ? (v * 2 - 1) * area.r : Math.sin(u * 6.2832) * rad), y = height(band[0], band[1]);
+            const gx = Math.floor(x / cell), gz = Math.floor(z / cell); let ok = true;
+            for (let a = gx - 1; a <= gx + 1 && ok; a++) for (let b = gz - 1; b <= gz + 1 && ok; b++) for (const o of grid.get(a + ',' + b) || []) {
+              if ((o.x - x) ** 2 + (o.y - y) ** 2 + (o.z - z) ** 2 < (o.rc + rc) ** 2) { ok = false; break; } }
+            if (ok) pos = { x, y, z, key: gx + ',' + gz };
+          }
+          if (!pos) continue;
+          const a = { cls: C.key, ice: isIce, i: 0, x: pos.x, y: pos.y, z: pos.z, ox: 0, oy: 0, oz: 0, vx: 0, vy: 0, vz: 0, idle: 0, cap: 0, stamp: 0, bt: 0, pin: false, pinL: 0, heat: 0,
+            dims, q, qi: q.clone().invert(), rc, rb: dims.length() / 2, col: rng(), gone: false, halo: null, f, mesh: null };
+          if (!grid.has(pos.key)) grid.set(pos.key, []); grid.get(pos.key).push(a);
+          const mk = C.key + (isIce ? 'i' : ''); if (!lists.has(mk)) lists.set(mk, []); lists.get(mk).push(a); f.rocks.push(a); f.maxRb = Math.max(f.maxRb, a.rb);
+        }
+      }
+      for (const list of lists.values()) {
+        const g = list[0].ice ? iceGeo() : new T.BoxGeometry(1, 1, 1);
+        g.setAttribute('aHeat', new T.InstancedBufferAttribute(new Float32Array(list.length), 1).setUsage(T.DynamicDrawUsage));
+        const m = new T.InstancedMesh(g, list[0].ice ? iceMat : rockMat, list.length); m.instanceMatrix.setUsage(T.DynamicDrawUsage); m.frustumCulled = false;
+        list.forEach((a, i) => { a.i = i; a.mesh = m; setInst(a); m.setColorAt(i, rockColor(a)); });
+        group.add(m); f.meshes.push(m);
+      }
+      return f;
+    }
+    function clear() {
+      for (const f of fields) { for (const a of f.hot) killHalo(a); for (const m of f.meshes) { group.remove(m); m.geometry.dispose(); m.dispose(); } }
+      for (const d of marks) dropMark(d);
+      for (const m of ghosts) { group.remove(m); m.geometry.dispose(); m.material.dispose(); }
+      fields = []; shots = []; queue = []; emitters = []; marks = []; ghosts = []; last.clear(); clock = 0;
+    }
+    function build(list) { clear(); areas = list; fields = list.map(fill); }
+    const restore = () => build(areas);
+    /** Put one field's rocks back as generated; the other fields keep their state. */
+    function restoreField(id) {
+      const i = areas.findIndex(a => a.id === id), f = fields[i];
+      if (!f) return;
+      for (const a of f.hot) killHalo(a);
+      for (const m of f.meshes) { group.remove(m); m.geometry.dispose(); m.dispose(); }
+      fields[i] = fill(areas[i]);
+    }
+
+    // ---- heat, scorch
+    function killHalo(a) { if (a.halo) { group.remove(a.halo); a.halo.material.dispose(); a.halo = null; } }
+    function heat(a, H) {
+      a.h0 = a.heat; a.hT = 0; a.H = H; a.f.hot.add(a);
+      if (!a.halo) { a.halo = new T.Sprite(new T.SpriteMaterial({ map: ctx.soft, transparent: true, blending: T.AdditiveBlending, depthWrite: false, opacity: 0 })); a.halo.renderOrder = 6; group.add(a.halo); }
+    }
+    const haloLo = new T.Color(HT.haloLo), haloHi = new T.Color(HT.haloHi);
+    function stepHeat(f, dt) {
+      for (const a of f.hot) {
+        a.hT += dt; const H = a.H, att = a.mesh.geometry.attributes.aHeat;
+        const h = a.hT < H.rise ? a.h0 + (1 - a.h0) * a.hT / H.rise : Math.pow(Math.max(0, 1 - (a.hT - H.rise) / H.fade), 2);
+        a.heat = h; att.array[a.i] = h * H.peak; att.needsUpdate = true;
+        const hh = Math.min(1.4, h * H.peak);
+        a.halo.material.color.copy(haloLo).lerp(haloHi, clamp((hh - 0.35) / 0.9, 0, 1)); a.halo.material.opacity = Math.min(1, hh * 0.9);
+        a.halo.scale.setScalar(Math.max(a.dims.x, a.dims.y, a.dims.z) * (2 + 1.6 * hh)); a.halo.position.set(a.x + a.ox, a.y + a.oy, a.z + a.oz);
+        if (a.hT >= H.rise + H.fade) { att.array[a.i] = 0; a.heat = 0; killHalo(a); f.hot.delete(a); }
+      }
+    }
+    const disc = new T.PlaneGeometry(1, 1), FRONT = new V3(0, 0, 1);
+    function dropMark(d) { for (const m of [d.black, d.hot]) { group.remove(m); m.material.dispose(); } }
+    function placeMark(d) {
+      const a = d.a, n = d.ln.clone().applyQuaternion(a.q), p = d.lp.clone().applyQuaternion(a.q).add(P.set(a.x + a.ox, a.y + a.oy, a.z + a.oz));
+      for (const [m, k] of [[d.black, 1], [d.hot, 2]]) { m.position.copy(p).addScaledVector(n, d.off * k); m.quaternion.setFromUnitVectors(FRONT, n); }
+    }
+    function addMark(a, pt, n, wp, k) {                              // black scorch and a cooling heat spot that ride on the rock
+      const cap = r => Math.min(r, A.holeCap, 0.45 * Math.min(a.dims.x, a.dims.y, a.dims.z));
+      const make = (color, r, add, order) => {
+        const m = new T.Mesh(disc, new T.MeshBasicMaterial({ map: ctx.soft, color, transparent: true, depthWrite: false, blending: add ? T.AdditiveBlending : T.NormalBlending }));
+        m.scale.set(r * 2.6, r * 2.6, 1); m.renderOrder = order; group.add(m); return m;
+      };
+      const d = { a, black: make(0x000000, cap((wp.dmgSize || 0.6) * k), false, 3), hot: make(wp.heat || HT.glow, cap((wp.heatSize || 0.8) * k), true, 4), age: 0, time: wp.heatTime || 8, off: 0.012 * (1 + a.rb / 10),
+        lp: pt.clone().sub(P.set(a.x + a.ox, a.y + a.oy, a.z + a.oz)).applyQuaternion(a.qi), ln: n.clone().applyQuaternion(a.qi) };
+      marks.push(d); placeMark(d); while (marks.length > 120) dropMark(marks.shift());
+    }
+
+    // ---- shots: the ray against a rock's cuboid(s), in the rock's own frame. Entry / exit fire as the shot's distance passes them.
+    const RO = new V3(), RD = new V3(), WHOLE = [[0, 0, 0, 1, 1, 1]];
+    function hit(a, start, dir) {
+      RO.set(start.x - a.x - a.ox, start.y - a.y - a.oy, start.z - a.z - a.oz).applyQuaternion(a.qi); RD.copy(dir).applyQuaternion(a.qi);
+      let res = null;
+      for (const B of a.ice ? ICE_PARTS : WHOLE) {
+        let t0 = -Infinity, t1 = Infinity, nIn = null, nOut = null, miss = false;
+        for (let k = 0; k < 3; k++) {
+          const o = RO.getComponent(k) - B[k] * a.dims.getComponent(k), d = RD.getComponent(k), h = B[3 + k] * a.dims.getComponent(k) / 2;
+          if (Math.abs(d) < 1e-9) { if (Math.abs(o) > h) { miss = true; break; } continue; }
+          let u = (-h - o) / d, v = (h - o) / d; if (u > v) { const s = u; u = v; v = s; }
+          if (u > t0) { t0 = u; nIn = new V3().setComponent(k, -Math.sign(d)); }
+          if (v < t1) { t1 = v; nOut = new V3().setComponent(k, Math.sign(d)); }
+        }
+        if (miss || t1 < t0 || t1 <= 0 || !nIn) continue;
+        if (!res) res = { tIn: t0, tOut: t1, nIn, nOut };
+        else { if (t0 < res.tIn) { res.tIn = t0; res.nIn = nIn; } if (t1 > res.tOut) { res.tOut = t1; res.nOut = nOut; } }
+      }
+      if (res) { res.nIn.applyQuaternion(a.q); res.nOut.applyQuaternion(a.q); }
+      return res;
+    }
+    function impact(a, s, r, enter, leave) {
+      const wp = s.wp, E = s.start.clone().addScaledVector(s.dir, Math.max(0, r.tIn)), X = s.start.clone().addScaledVector(s.dir, r.tOut);
+      if (a.ice) {                                                   // ice: no heat or scorch; vapour streams and shards at both ends
+        for (const [on, pt, n] of [[enter, E, r.nIn], [leave, X, r.nOut]]) if (on) {
+          const k = fx.kappa(pt, true);
+          emitters.push({ ice: true, a, age: 0, acc: 0, dur: rand(ICE.durMin, ICE.durMax), lp: pt.clone().sub(P.set(a.x + a.ox, a.y + a.oy, a.z + a.oz)).applyQuaternion(a.qi), ln: s.dir.clone().applyQuaternion(a.qi) });
+          for (let j = 0; j < ICE.shards; j++) fx.spawn(pt.clone().addScaledVector(n, 0.05 * k), rndVec().multiplyScalar(rand(10.5, 27.5) * k), 0.28 * rand(0.55, 1.45) * k, 0.28 * rand(0.3, 0.7) * k, 6.4, '#ffffff', false, 1, 0.7, -1.2 * k);
+        }
+        return;
+      }
+      if (enter && (a.cls === 'S' || a.cls === 'M')) {               // one yellow flash, surface heating and halo
+        const k = fx.kappa(E), m = a.cls === 'M' ? 2 : 1, size = (wp.contactSize || 2) * 0.4 * m * k;
+        fx.spawn(E.clone().addScaledVector(r.nIn, 0.08 * k), new V3(), size, size * 3.4, 0.2, HT.flash, true, 1, 0, 0);
+        fx.flash(E.clone().addScaledVector(r.nIn, 0.7 * k), HT.flash, (wp.contactFlash || 1.2) * 0.5 * m * 6, 10 * k, 0.2);
+        heat(a, HT.shot);
+      }
+      if (a.cls === 'S') return;
+      if (enter) { fx.rockImpact(s.weapon, E, r.nIn, null, null, null, true, false); addMark(a, E, r.nIn, wp, fx.kappa(E)); }
+      if (leave) {
+        fx.rockImpact(s.weapon, null, null, X, r.nOut, s.dir, false, true); addMark(a, X, r.nOut, wp, fx.kappa(X));
+        emitters.push({ a, age: 0, acc: 0, dur: wp.exitSmokeTime || 4, wp, lp: X.clone().sub(P.set(a.x + a.ox, a.y + a.oy, a.z + a.oz)).applyQuaternion(a.qi), ln: r.nOut.clone().applyQuaternion(a.qi) });
+      }
+    }
+    function stepShots(now) {
+      const S = new V3(), D = new V3();
+      shots = shots.filter(s => {
+        const d1 = clamp((now - s.t0) / s.flight, 0, 1) * s.len, d0 = s.done;
+        if (now < s.t0 || d1 <= d0) return now < s.t0 + s.flight;
+        s.done = d1; S.copy(s.start).addScaledVector(s.dir, d0); D.copy(s.dir).multiplyScalar(d1 - d0);
+        const l2 = D.x * D.x + D.z * D.z || 1;
+        for (const f of fields) {
+          const u = clamp(((f.x - S.x) * D.x + (f.z - S.z) * D.z) / l2, 0, 1);
+          if (Math.hypot(S.x + D.x * u - f.x, S.z + D.z * u - f.z) > f.r + f.maxRb + f.dispMax + 1) continue;
+          for (const a of f.rocks) {
+            if (a.gone) continue;
+            const wx = a.x + a.ox - S.x, wy = a.y + a.oy - S.y, wz = a.z + a.oz - S.z, v = clamp((wx * D.x + wy * D.y + wz * D.z) / D.lengthSq(), 0, 1);
+            if ((wx - D.x * v) ** 2 + (wy - D.y * v) ** 2 + (wz - D.z * v) ** 2 > a.rb * a.rb) continue;
+            const r = hit(a, s.start, s.dir); if (!r) continue;
+            const enter = r.tIn > 0 && r.tIn >= d0 && r.tIn < d1, leave = r.tOut >= d0 && r.tOut < d1;
+            if (enter || leave) impact(a, s, r, enter, leave);
+          }
+        }
+        return d1 < s.len;
+      });
+    }
+    function stepEmitters(dt) {
+      emitters = emitters.filter(e => {
+        const a = e.a; e.age += dt; if (e.age >= e.dur || a.gone) return false;
+        const n = e.ln.clone().applyQuaternion(a.q), p = e.lp.clone().applyQuaternion(a.q).add(P.set(a.x + a.ox, a.y + a.oy, a.z + a.oz)), k = fx.kappa(p, true);
+        e.acc += (e.ice ? ICE.rate * (1 - 0.6 * sstep(0.75, 1, e.age / e.dur)) : 14 * (1 - e.age / e.dur)) * dt;
+        for (; e.acc >= 1; e.acc--) {
+          if (e.ice) {
+            const sg = Math.random() < 0.5 ? 1 : -1, v = rndVec().multiplyScalar(3.55 * k).addScaledVector(n, sg * k * rand(15, 25));
+            fx.spawn(p.clone(), v, 2 * k, 3 * k * rand(0.8, 1.2), rand(5.3, 6.2), '#d2f0fa', false, 0.05, 1.1, 0.03 * k);
+          } else {
+            const v = rndVec().multiplyScalar(0.35 * k).addScaledVector(n, k * rand(0.55, 1.45)), size = (e.wp.exitSmokeSize || 1.5) * k;
+            fx.spawn(p.clone(), v, size * 0.4, size * 1.9 * rand(0.74, 1.27), rand(2, 3), e.wp.exitColor || '#8b7e71', false, 0.4, 0.8, 0.02 * k);
+          }
+        }
+        return true;
+      });
+    }
+
+    // ---- ships push rocks; the rubber band pulls them home
+    function push(dt) {
+      const inv = new T.Quaternion(), local = new V3(), near = new V3(), dn = new V3();
+      for (const [id, s] of ships) {
+        const px0 = s.group.position.x, pz0 = s.group.position.z, was = last.get(id);
+        last.set(id, { x: px0, z: pz0 });
+        if (!s.group.visible || s.fxGhost || s.fxDis) continue;
+        const cruise = s.d.maxSpeed || s.d.speed || 0;
+        let svx = was ? (px0 - was.x) / dt : 0, svz = was ? (pz0 - was.z) / dt : 0, v = Math.hypot(svx, svz);
+        if (cruise && v > cruise * 3) { svx = svz = v = 0; }          // a jump (placement, restart), not flight
+        const speed = Math.max(v, PUSH.minSpd * cruise) * PUSH.speedMul, cap = PUSH.maxMul * s.OD, cy = HOVER + s.cy;
+        inv.copy(s.group.quaternion).invert();
+        for (const f of fields) {
+          if (Math.hypot(px0 - f.x, pz0 - f.z) > f.r + f.maxRb + f.dispMax + s.Rb * 1.1) continue;
+          for (const a of f.rocks) {
+            if (a.gone) continue;
+            const px = a.x + a.ox - px0, py = a.y + a.oy - cy, pz = a.z + a.oz - pz0, rr = s.Rb * 1.05 + a.rc;
+            if (px * px + py * py + pz * pz > rr * rr) continue;
+            local.set(px, a.y + a.oy - HOVER, pz).applyQuaternion(inv);
+            let best = a.rc * a.rc, found = false;
+            for (const b of s.boxes) {
+              near.set(clamp(local.x, b.c.x - b.h.x, b.c.x + b.h.x), clamp(local.y, b.c.y - b.h.y, b.c.y + b.h.y), clamp(local.z, b.c.z - b.h.z, b.c.z + b.h.z));
+              const d2 = local.distanceToSquared(near);
+              if (d2 < best) { best = d2; found = true; dn.copy(local).sub(near); if (dn.lengthSq() < 1e-8) dn.copy(local).sub(b.c); }
+            }
+            if (!found) continue;
+            dn.normalize().applyQuaternion(s.group.quaternion);
+            let cx = dn.x, cz = dn.z; const cl = Math.hypot(cx, cz) || 1; cx /= cl; cz /= cl;
+            if (v > 1e-3) { cx = svx / v; cz = svz / v; }
+            const sd = -cz * px + cx * pz, sg = Math.abs(sd) > 0.05 ? Math.sign(sd) : (a.i & 1 ? 1 : -1);
+            if (a.vs === undefined || !(a.idle <= 0.3)) a.vs = (py > 0.1 || (py > -0.1 && (a.i & 1)) || a.y + a.oy - Math.min(a.y, a.rc) < a.rc) ? 1 : -1;
+            const sa = PUSH.side * Math.PI / 180, ca = PUSH.climb * Math.PI / 180, c = Math.cos(sa), n = Math.sin(sa) * sg, k = Math.min(1, dt * 4);
+            a.vx += ((cx * c - cz * n) * Math.cos(ca) * speed - a.vx) * k; a.vy += (a.vs * Math.sin(ca) * speed - a.vy) * k; a.vz += ((cz * c + cx * n) * Math.cos(ca) * speed - a.vz) * k;
+            a.cap = a.stamp === stamp ? Math.max(a.cap, cap) : cap; a.stamp = stamp; a.idle = 0; f.moving.add(a);
+          }
+        }
+      }
+    }
+    function move(f, dt) {
+      for (const a of f.moving) {
+        let pushing = a.stamp === stamp;
+        if (a.bt > 0) {                                              // blast impulse, speed fading out linearly
+          a.bt = Math.max(0, a.bt - dt); const k = a.bt / a.bT; a.vx = a.bvx * k; a.vy = a.bvy * k; a.vz = a.bvz * k;
+          a.cap = Math.max(pushing ? a.cap : 0, a.bcap); a.idle = 0; pushing = true;
+        }
+        if (!pushing) {
+          a.idle += dt;
+          if (a.idle < PUSH.delay) { const d = Math.exp(-dt * 2.5); a.vx *= d; a.vy *= d; a.vz *= d; }
+          else if (a.pin || !f.returns) a.vx = a.vy = a.vz = 0;
+          else { const d = Math.exp(-dt * 6), r = Math.exp(-PUSH.rate * sstep(PUSH.delay, PUSH.delay + 1.5, a.idle) * dt); a.vx *= d; a.vy *= d; a.vz *= d; a.ox *= r; a.oy *= r; a.oz *= r; }
+        }
+        a.ox += a.vx * dt; a.oy += a.vy * dt; a.oz += a.vz * dt;
+        const len = Math.hypot(a.ox, a.oy, a.oz), cap = a.pin ? Math.max(a.cap, a.pinL) : a.cap;
+        if (len > cap && len > 0) { const r = cap / len; a.ox *= r; a.oy *= r; a.oz *= r; const vn = (a.vx * a.ox + a.vy * a.oy + a.vz * a.oz) / (cap * cap || 1); if (vn > 0) { a.vx -= a.ox * vn; a.vy -= a.oy * vn; a.vz -= a.oz * vn; } }
+        const floor = Math.min(a.y, a.rc) - a.y; if (a.oy < floor) { a.oy = floor; if (a.vy < 0) a.vy = 0; }
+        f.dispMax = Math.max(f.dispMax, len);
+        if (!f.returns && !a.pin && !pushing && a.idle >= PUSH.delay) {      // no return: where it stopped is its new home
+          a.x += a.ox; a.y += a.oy; a.z += a.oz; f.dispMax += Math.hypot(a.ox, a.oy, a.oz); a.ox = a.oy = a.oz = a.vx = a.vy = a.vz = 0; setInst(a); f.moving.delete(a); continue;
+        }
+        if (!pushing && a.pin && a.idle >= PUSH.delay) { a.vx = a.vy = a.vz = 0; f.moving.delete(a); }
+        else if (!pushing && a.idle >= PUSH.delay && len < 0.02) { a.ox = a.oy = a.oz = a.vx = a.vy = a.vz = 0; f.moving.delete(a); }
+        setInst(a);
+      }
+    }
+
+    /** A spherical wave front passed from r0 to r1 around c: the rocks in that shell are thrown outward. Looks only. */
+    function wave(c, r0, r1, force) {
+      for (const f of fields) for (const a of f.rocks) {
+        if (a.gone) continue;
+        const dx = a.x + a.ox - c.x, dy = a.y + a.oy - c.y, dz = a.z + a.oz - c.z, d = Math.hypot(dx, dy, dz);
+        if (d < r0 || d >= r1) continue;
+        const k = d > 1e-4 ? force / d : 0;
+        a.bvx = dx * k; a.bvy = d > 1e-4 ? dy * k : force; a.bvz = dz * k; a.bT = a.bt = BL.time;
+        a.bcap = Math.hypot(a.ox, a.oy, a.oz) + force * BL.time * 0.5 * 1.15; a.idle = 0; a.cap = a.bcap; f.moving.add(a);
+      }
+    }
+
+    // ---- explosions and the Reactor Bloom
+    function blast(ev, src) {
+      const bloom = ev.kind === 'bloom';
+      for (const f of fields) for (const a of f.rocks) {
+        if (a.gone) continue;
+        const dx = a.x + a.ox - src.c.x, dy = a.y + a.oy - src.c.y, dz = a.z + a.oz - src.c.z, d = Math.hypot(dx, dy, dz);
+        if (d - a.rb > ev.largeRadius) continue;
+        if (!bloom && !a.ice && d - a.rb <= ev.smallRadius) heat(a, HT.blast);
+        const v0 = BL.speed * src.Rb * (1 - (1 - BL.edge) * clamp(d / ev.largeRadius, 0, 1));
+        const k = d > 1e-4 ? v0 / d : 0;
+        a.bvx = dx * k; a.bvy = d > 1e-4 ? dy * k : v0; a.bvz = dz * k; a.bT = a.bt = BL.time;
+        a.bcap = Math.hypot(a.ox, a.oy, a.oz) + v0 * BL.time * 0.5 * 1.15;
+        a.pin = true; a.pinL = Math.max(a.pinL, a.bcap); f.moving.add(a);
+      }
+    }
+    function hide(a) { a.mesh.setMatrixAt(a.i, M4.makeScale(0, 0, 0)); a.mesh.instanceMatrix.needsUpdate = true; a.f.moving.delete(a); a.f.hot.delete(a); killHalo(a); marks = marks.filter(d => d.a !== a || (dropMark(d), false)); }
+    function dissolve(list, C) {
+      for (const a of list) {
+        const mat = patch(new T.MeshStandardMaterial().copy(a.mesh.material), false);
+        mat.color.copy(a.mesh.material.color).multiply(rockColor(a));
+        const m = new T.Mesh(a.ice ? iceGeo() : new T.BoxGeometry(1, 1, 1), mat);
+        m.position.set(a.x + a.ox, a.y + a.oy, a.z + a.oz); m.quaternion.copy(a.q); m.scale.copy(a.dims); group.add(m); ghosts.push(m); hide(a);
+        fx.rockDissolve({ mesh: m, dims: a.dims, radius: a.rb, from: C, color: mat.color, total: list.length, delay: list.length > 1 ? Math.random() * 0.6 : 0,
+          done: () => { const i = ghosts.indexOf(m); if (i >= 0) { ghosts.splice(i, 1); group.remove(m); m.geometry.dispose(); mat.dispose(); } } });
+      }
+    }
+    /** Remove every rock touching the sphere round a craft at (x, y). `at` = effect time the disintegration starts; without it they just vanish. Returns the count. */
+    function remove(x, y, radius, at) {
+      const C = new V3(x, HOVER, -y), list = [];
+      for (const f of fields) for (const a of f.rocks) if (!a.gone && Math.hypot(a.x + a.ox - C.x, a.y + a.oy - C.y, a.z + a.oz - C.z) - a.rb <= radius) { a.gone = true; list.push(a); }
+      if (at === undefined || at === null) list.forEach(hide); else if (list.length) { queue.push({ time: at, list, C }); queue.sort((a, b) => a.time - b.time); }
+      return list.length;
+    }
+
+    function source(id, x, y) { const s = ships.get(id); return { c: new V3(x, HOVER + (s ? s.cy : 0), -y), Rb: s ? s.Rb : 10 }; }
+    function event(ev) {
+      if (!fields.length) return;
+      if (ev.type === 'ShotFired') {
+        const s = ships.get(ev.shooterId), t = ships.get(ev.targetId);
+        const start = new V3(ev.from.x, HOVER + (s ? s.cy : 0), -ev.from.y), end = new V3(ev.to.x, HOVER + (t ? t.cy : 0), -ev.to.y), dir = end.sub(start), len = dir.length();
+        if (len < 1e-3) return;
+        const weapon = STS.view.fxMath.weaponKey(ev.weaponType), W = STS.data.view.weaponFx;
+        shots.push({ start, dir: dir.divideScalar(len), len, t0: ev.time, flight: Math.max(1e-3, ev.arrivesAt - ev.time), done: 0, weapon, wp: W[weapon] || W.small_cannon });
+      } else if (ev.type === 'CraftExploded') { queue.push({ time: ev.time, ev, src: source(ev.craftId, ev.x, ev.y) }); queue.sort((a, b) => a.time - b.time); }
+    }
+
+    function frame(now, dt) {
+      if (now !== null) {
+        clock = now;
+        while (queue.length && queue[0].time <= now + 1e-9) { const q = queue.shift(); if (q.list) dissolve(q.list, q.C); else blast(q.ev, q.src); }
+        stepShots(now);
+      }
+      if (dt <= 0 || !fields.length) return;
+      stamp++; push(dt); stepEmitters(dt);
+      for (const f of fields) { move(f, dt); stepHeat(f, dt); }
+      for (const d of marks) { d.age += dt; d.hot.material.opacity = Math.max(0, 1 - d.age / d.time); placeMark(d); }
+    }
+
+    /** The rocks not destroyed, in map units (tests and tools). */
+    const rocks = () => fields.flatMap(f => f.rocks.filter(a => !a.gone).map(a => ({ x: a.x + a.ox, y: -(a.z + a.oz), size: Math.max(a.dims.x, a.dims.y, a.dims.z) })));
+    /** A battle restart: forget running effects and put every rock back. */
+    function dispose() { clear(); rockMat.dispose(); iceMat.dispose(); iceEnv.dispose(); disc.dispose(); }
+    return { restoreField, wave, build, restore, event, frame, remove, rocks, dispose };
+  }
+  STS.view.createAsteroids = createAsteroids;
+})(typeof globalThis !== 'undefined' ? globalThis : window);

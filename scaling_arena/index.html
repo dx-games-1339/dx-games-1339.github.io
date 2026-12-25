@@ -172,6 +172,9 @@
     <h2>Engine trails (all ships)</h2>
     <label class="opt"><input type="checkbox" id="trailOn" checked> Show trails</label>
   </div>
+  <div class="box" id="engCfg">
+    <h2>Ship engines (all ships)</h2>
+  </div>
   <div class="box" id="hlCfg">
     <h2>Visual highlighting</h2>
     <label class="opt"><input type="checkbox" id="hlOn" checked> Enable visual highlighting</label>
@@ -234,6 +237,7 @@
     <button type="button" class="exp" id="kReset" style="margin-top:8px">Reset κ settings</button>
   </div>
   <div id="smokeLitCfg" class="box"><h2>Smoke lighting (all weapons)</h2></div>
+  <div id="smokeFxCfg" class="box"><h2>Smoke look (all weapons)</h2></div>
 
   </section>
   <section data-sec="lighting" hidden>
@@ -5095,8 +5099,7 @@ const PART_ROWS = smoke => [
   nR('lift', 'Lift, negative sinks (free flight)', 'u/s²', -3, 3, 0.05, 0),
   nR('fade', 'Fade-out time', 's', 0.1, 30, 0.1, smoke ? 2 : 1.5),
   nR('size', smoke ? 'Puff size' : 'Particle size', 'u', 0.02, 12, 0.01, smoke ? 1 : 0.4),
-  ...(smoke ? [nR('grow', 'Size at the end (× size)', '×', 1, 8, 0.1, 1.8), nR('opacity', 'Opacity', '', 0, 1, 0.05, 0.5), cR('color', 'Colour', '#aab0b8'), cR('color2', 'End colour', '#6c717a'),
-      nR('colRand', 'Colour randomization range (± fraction of the colour)', '', 0, 1, 0.05, 0.3)]
+  ...(smoke ? [nR('grow', 'Size at the end (× size)', '×', 1, 8, 0.1, 1.8), nR('opacity', 'Opacity', '', 0, 1, 0.05, 0.5), cR('color', 'Colour', '#aab0b8'), cR('color2', 'End colour', '#6c717a')]
     : [nR('sizeEnd', 'Size at the end (× start size)', '×', 0.1, 3, 0.05, 0.3), nR('bright', 'Brightness', '', 0, 2, 0.05, 1), cR('color', 'Colour', '#ffffff'),
       nR('lighten', 'Start colour: mix with white', '', 0, 1, 0.05, 0.3), nR('lightenRand', 'Start colour: extra random mix with white (up to)', '', 0, 1, 0.05, 0),
       nR('dim', 'End colour: darkening (0 = the start colour all the way)', '', 0, 1, 0.05, 0.6),
@@ -5462,7 +5465,55 @@ function profFor(v, wp, P, k) {          // emitters without a built-in target (
   const D = wp[P + 'Dist'] ?? 0; if (!(D > 0)) return [0, undefined];
   const pl = motionPlan(Math.max(1e-3, v.length()), D * k, motOf(wp, P)); return [pl.T, pl.mo];
 }
-const POOL_CAP = 9000, POOL_STRIDE = 31;          // px py pz | vx vy vz | s0 s1 life age | op drag rise | r g b | r1 g1 b1 | fi stopT hold | fo flickRate flickAmt flickPhase | holdT speedAtTarget accel speedCap v0
+// ---- Smoke look (normal particle pool only): every part has its own switch ----
+const SMOKE_FX = {
+  life: 2,                                                                                // smoke lifetime multiplier (1 = the weapon's own lifetime): how long the smoke stays on the field
+  noise: { on: true, scale: 8, amount: 1, hard: 0, erode: 0.65, oct: 2 },                // ragged edges and holes: noise threshold, eroding over the puff's life
+  rot: { on: true, spin: 3 },                                                             // random angle per puff + spin (rad/s)
+  warp: { on: true, amount: 0.15, scale: 0.4, flow: 1.95 },                               // noise coordinates are bent by moving noise: swirling inside a puff (needs noise)
+  vortex: { on: true, strength: 0.05, scale: 3.5, speed: 2.6 },                           // swirling flow field that carries the puffs (strength in puff sizes per second)
+  dense: { on: true, count: 1.5, size: 0.85, op: 0.8, scatter: 0.2 },                     // more, smaller puffs instead of a few big ones
+  dens: { on: true, amount: 0.3, color: '#252728', thin: 0.05 },                          // dense = darker / tinted, thin = lighter
+  curve: { on: true, fadeIn: 0.01, fade: 0.3, grow: 1.4 }                                 // fade-in time, fade-out curve, growth curve
+};
+const SMOKE_NOISE_GLSL = `float h2(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+float vn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h2(i), h2(i + vec2(1.0, 0.0)), f.x), mix(h2(i + vec2(0.0, 1.0)), h2(i + vec2(1.0, 1.0)), f.x), f.y); }
+float fbm(vec2 p) { float s = 0.0, a = 0.5; for (int i = 0; i < 5; i++) { if (float(i) >= uOct) break; s += a * vn(p); p = p * 2.03 + vec2(17.1, 9.7); a *= 0.5; } return s / (1.0 - pow(0.5, uOct)); }
+`;
+function makeSmokeMat() {
+  const U = (v) => ({ value: v });
+  return new THREE.ShaderMaterial({
+    uniforms: { uMap: U(soft), uLP: U(Array.from({ length: LIT_N }, () => new THREE.Vector4())), uLC: U(Array.from({ length: LIT_N }, () => new THREE.Vector4())), uN: U(0), uGain: U(0),
+      uTime: U(0), uNoise: U(0), uNScale: U(2), uNAmt: U(0.7), uHard: U(0.5), uErode: U(0.5), uOct: U(4),
+      uWarp: U(0), uWAmt: U(0.3), uWScale: U(1.5), uFlow: U(0.3),
+      uDens: U(0), uDenseCol: U(new THREE.Color('#252728')), uThin: U(0) },
+    transparent: true, depthWrite: false, extensions: { fragDepth: true }, blending: THREE.NormalBlending,
+    vertexShader: LOGD_V1 + `attribute vec3 aPos; attribute float aSize; attribute vec4 aCol; attribute vec4 aEx; varying vec2 vUv; varying vec4 vCol; varying vec4 vEx;
+uniform vec4 uLP[` + LIT_N + `]; uniform vec4 uLC[` + LIT_N + `]; uniform float uN; uniform float uGain;
+void main() { vUv = uv; vEx = aEx;
+  vec3 lit = vec3(0.0);
+  for (int i = 0; i < ` + LIT_N + `; i++) { if (float(i) >= uN) break; float d = max(0.0, distance(aPos, uLP[i].xyz) - 0.5 * aSize); float f = clamp(1.0 - d / uLP[i].w, 0.0, 1.0); lit += uLC[i].rgb * f * f; }
+  vCol = vec4(aCol.rgb + lit * uGain * (0.25 + 0.75 * aCol.rgb), aCol.a);
+  vec4 mv = modelViewMatrix * vec4(aPos, 1.0); float cr = cos(aEx.x), sr = sin(aEx.x);
+  mv.xy += vec2(cr * position.x - sr * position.y, sr * position.x + cr * position.y) * aSize; gl_Position = projectionMatrix * mv;
+` + LOGD_V2 + '}',
+    fragmentShader: LOGD_F1 + `uniform sampler2D uMap; uniform float uTime, uNoise, uNScale, uNAmt, uHard, uErode, uOct, uWarp, uWAmt, uWScale, uFlow, uDens, uThin;
+uniform vec3 uDenseCol; varying vec2 vUv; varying vec4 vCol; varying vec4 vEx;
+` + SMOKE_NOISE_GLSL + `void main() {
+` + LOGD_F2 + `  float base = texture2D(uMap, vUv).a, d = base, a = base * vCol.a; vec3 col = vCol.rgb;
+  vec2 q = (vUv - 0.5) * uNScale + vec2(vEx.y * 53.7, vEx.y * 21.3);
+  if (uNoise > 0.5) {
+    if (uWarp > 0.5) { float t = uTime * uFlow; q += (vec2(fbm(q * uWScale + vec2(t, 3.1)), fbm(q * uWScale + vec2(7.7, -t))) - 0.5) * uWAmt * uNScale * 2.0; }
+    d = base * (1.0 + uNAmt * (2.0 * fbm(q) - 1.0));
+    float thr = 0.12 + uErode * vEx.z, w = mix(0.5, 0.04, uHard);
+    a = smoothstep(thr, thr + w, d) * vCol.a * (0.6 + 0.4 * clamp(d, 0.0, 1.0));
+  }
+  if (uDens > 0.0) col = mix(col, uDenseCol * dot(col, vec3(0.333)), uDens * smoothstep(0.35, 1.0, d));
+  if (uThin > 0.0) col += col * uThin * (1.0 - smoothstep(0.0, 0.6, d)) * 0.8;
+  if (a < 0.002) discard; gl_FragColor = vec4(col, a); }`
+  });
+}
+const POOL_CAP = 9000, POOL_STRIDE = 33;          // (31 32 = start angle, random seed) px py pz | vx vy vz | s0 s1 life age | op drag rise | r g b | r1 g1 b1 | fi stopT hold | fo flickRate flickAmt flickPhase | holdT speedAtTarget accel speedCap v0
 const _pc = new THREE.Color();
 class ParticlePool {
   constructor(additive, order) {
@@ -5472,7 +5523,8 @@ class ParticlePool {
     this.aPos = new THREE.InstancedBufferAttribute(new Float32Array(POOL_CAP * 3), 3).setUsage(THREE.DynamicDrawUsage);
     this.aSize = new THREE.InstancedBufferAttribute(new Float32Array(POOL_CAP), 1).setUsage(THREE.DynamicDrawUsage);
     this.aCol = new THREE.InstancedBufferAttribute(new Float32Array(POOL_CAP * 4), 4).setUsage(THREE.DynamicDrawUsage);
-    g.setAttribute('aPos', this.aPos); g.setAttribute('aSize', this.aSize); g.setAttribute('aCol', this.aCol); g.instanceCount = 0;
+    this.aEx = new THREE.InstancedBufferAttribute(new Float32Array(POOL_CAP * 4), 4).setUsage(THREE.DynamicDrawUsage);      // angle, seed, age share, age (s)
+    g.setAttribute('aPos', this.aPos); g.setAttribute('aSize', this.aSize); g.setAttribute('aCol', this.aCol); g.setAttribute('aEx', this.aEx); g.instanceCount = 0;
     this.mat = new THREE.ShaderMaterial({
       uniforms: { uMap: { value: soft }, uLP: { value: Array.from({ length: LIT_N }, () => new THREE.Vector4()) }, uLC: { value: Array.from({ length: LIT_N }, () => new THREE.Vector4()) }, uN: { value: 0 }, uGain: { value: 0 } }, transparent: true, depthWrite: false, extensions: { fragDepth: true },
       blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending,
@@ -5487,6 +5539,7 @@ void main() { vUv = uv;
 void main() {
 ` + LOGD_F2 + `float a = texture2D(uMap, vUv).a * vCol.a; if (a < 0.002) discard; gl_FragColor = vec4(vCol.rgb, a); }`
     });
+    this.smoke = !additive; this.time = 0; if (this.smoke) { this.mat.dispose(); this.mat = makeSmokeMat(); }      // the smoke pool gets the enhanced shader, sparks and flashes keep the old one
     this.mesh = new THREE.Mesh(g, this.mat); this.mesh.frustumCulled = false; this.mesh.visible = false; this.mesh.renderOrder = order; scene.add(this.mesh);
   }
   add(pos, vel, s0, s1, life, c0, op, drag, rise, c1, delay, fi, stopT, hold, fo, fr, fa, fp, mo) {
@@ -5499,14 +5552,24 @@ void main() {
     d[o + 22] = fo || 0; d[o + 23] = fr || 0; d[o + 24] = fa || 0; d[o + 25] = fp === undefined ? Math.random() * 6.2832 : fp;   // fade-in start level, flicker rate (Hz) / depth / phase
     // speed profile (used when stopT > 0, see profDist): constant-speed time, speed at the target, acceleration after it, speed limit, launch speed. mo = undefined -> brake to a stop at stopT (the original law)
     d[o + 26] = mo ? mo.t1 : 0; d[o + 27] = mo ? mo.vT : 0; d[o + 28] = mo ? mo.acc : 0; d[o + 29] = mo ? mo.cap : 0; d[o + 30] = Math.hypot(vel.x, vel.y, vel.z);
+    d[o + 31] = Math.random() * 6.2832; d[o + 32] = Math.random();
+  }
+  swirl(o, dt, V) {      // divergence-free swirl field (sums of sines, each component depends on the other two axes only): puffs are carried round in eddies
+    const d = this.d, f = 1 / Math.max(0.05, d[o + 7] * V.scale), x = d[o] * f, y = d[o + 1] * f, z = d[o + 2] * f, t = this.time * V.speed, age = d[o + 9];
+    const amp = V.strength * d[o + 7] * dt * Math.min(1, age * 3) * (1 - 0.5 * age / d[o + 8]);
+    d[o] += (Math.sin(y + t + 1.7) + Math.cos(1.3 * z - 0.7 * t)) * amp;
+    d[o + 1] += (Math.sin(z + 0.8 * t + 4.1) + Math.cos(1.3 * x + 0.6 * t)) * amp;
+    d[o + 2] += (Math.sin(x + t + 2.9) + Math.cos(1.3 * y - 0.9 * t)) * amp;
   }
   step(dt) {
-    const d = this.d; let n = this.n;
+    const d = this.d; let n = this.n; this.time += dt;
+    const FX = this.smoke, VO = FX && SMOKE_FX.vortex.on;
     for (let i = n - 1; i >= 0; i--) {
       const o = i * POOL_STRIDE;
       d[o + 9] += dt;
       if (d[o + 9] >= d[o + 8]) { n--; if (i !== n) d.copyWithin(o, n * POOL_STRIDE, (n + 1) * POOL_STRIDE); continue; }
       if (d[o + 9] < 0) continue;
+      if (VO) this.swirl(o, dt, SMOKE_FX.vortex);
       if (d[o + 20] > 0) {   // speed profile (see profDist): the velocity stays the launch velocity, the position moves by the distance the profile covers in this step
         const v0 = d[o + 30], t1 = d[o + 9], t0 = Math.max(0, t1 - dt);
         const f = v0 > 1e-6 ? (profDist(t1, d[o + 20], d[o + 26], v0, d[o + 27], d[o + 28], d[o + 29]) - profDist(t0, d[o + 20], d[o + 26], v0, d[o + 27], d[o + 28], d[o + 29])) / v0 : 0;
@@ -5518,24 +5581,46 @@ void main() {
     }
     this.n = n; this.mesh.visible = n > 0; this.geo.instanceCount = n;
     if (!n) return;
-    const pa = this.aPos.array, sa = this.aSize.array, ca = this.aCol.array;
+    const pa = this.aPos.array, sa = this.aSize.array, ca = this.aCol.array, ea = this.aEx.array;
+    const CV = FX && SMOKE_FX.curve.on ? SMOKE_FX.curve : null, RT = FX && SMOKE_FX.rot.on ? SMOKE_FX.rot : null;
     for (let i = 0; i < n; i++) {
       const o = i * POOL_STRIDE, age = d[o + 9];
       pa[i * 3] = d[o]; pa[i * 3 + 1] = d[o + 1]; pa[i * 3 + 2] = d[o + 2];
       if (age < 0) { sa[i] = 0; ca[i * 4 + 3] = 0; continue; }
       const k = age / d[o + 8];
-      sa[i] = d[o + 6] + (d[o + 7] - d[o + 6]) * k;
+      ea[i * 4] = RT ? d[o + 31] + (d[o + 32] - 0.5) * 2 * RT.spin * age : 0; ea[i * 4 + 1] = d[o + 32]; ea[i * 4 + 2] = k; ea[i * 4 + 3] = age;
+      sa[i] = d[o + 6] + (d[o + 7] - d[o + 6]) * (CV ? 1 - Math.pow(1 - k, CV.grow) : k);
+      let fd = 1 - (d[o + 21] > 0 ? Math.max(0, (k - d[o + 21]) / (1 - d[o + 21])) : k);
+      if (CV) { fd = Math.pow(fd, CV.fade); if (CV.fadeIn > 0) { const u = Math.min(1, age / CV.fadeIn); fd *= u * u * (3 - 2 * u); } }
       ca[i * 4] = d[o + 13] + (d[o + 16] - d[o + 13]) * k; ca[i * 4 + 1] = d[o + 14] + (d[o + 17] - d[o + 14]) * k; ca[i * 4 + 2] = d[o + 15] + (d[o + 18] - d[o + 15]) * k;
-      ca[i * 4 + 3] = d[o + 10] * (1 - (d[o + 21] > 0 ? Math.max(0, (k - d[o + 21]) / (1 - d[o + 21])) : k)) * (d[o + 19] ? d[o + 22] + (1 - d[o + 22]) * Math.min(1, k / d[o + 19]) : 1)
+      ca[i * 4 + 3] = d[o + 10] * fd * (d[o + 19] ? d[o + 22] + (1 - d[o + 22]) * Math.min(1, k / d[o + 19]) : 1)
         * (d[o + 23] ? 1 - d[o + 24] * (0.5 - 0.5 * Math.sin(6.2832 * d[o + 23] * age + d[o + 25])) : 1);
     }
-    this.aPos.needsUpdate = this.aSize.needsUpdate = this.aCol.needsUpdate = true;
-    this.aPos.updateRange.count = n * 3; this.aSize.updateRange.count = n; this.aCol.updateRange.count = n * 4;
+    this.aPos.needsUpdate = this.aSize.needsUpdate = this.aCol.needsUpdate = this.aEx.needsUpdate = true;
+    this.aEx.updateRange.count = n * 4; this.aPos.updateRange.count = n * 3; this.aSize.updateRange.count = n; this.aCol.updateRange.count = n * 4;
   }
 }
 const poolNormal = new ParticlePool(false, 1), poolAdd = new ParticlePool(true, 2);
 function spawn(pos, vel, s0, s1, life, color, additive, op, drag, rise, c1, delay, fi, stopT, hold, fo, fr, fa, fp, mo) {
-  (additive ? poolAdd : poolNormal).add(pos, vel, s0, s1, life, color, op, drag, rise, c1, delay, fi, stopT, hold, fo, fr, fa, fp, mo);
+  if (additive) { poolAdd.add(pos, vel, s0, s1, life, color, op, drag, rise, c1, delay, fi, stopT, hold, fo, fr, fa, fp, mo); return; }
+  life *= SMOKE_FX.life;
+  const D = SMOKE_FX.dense;
+  if (D.on && D.count > 1) {      // one puff becomes several smaller ones, scattered round the original spot
+    const m = Math.floor(D.count) + (Math.random() < D.count % 1 ? 1 : 0);
+    for (let i = 0; i < m; i++) {
+      const p = i ? pos.clone().addScaledVector(rndVec(), D.scatter * s1 * Math.random()) : pos, v = i && !stopT ? vel.clone().multiplyScalar(0.85 + Math.random() * 0.3) : vel;
+      poolNormal.add(p, v, s0 * D.size, s1 * D.size, life * (0.85 + Math.random() * 0.3), color, op * D.op, drag, rise, c1, delay, fi, stopT, hold, fo, fr, fa, fp, mo);
+    }
+    return;
+  }
+  poolNormal.add(pos, vel, s0, s1, life, color, op, drag, rise, c1, delay, fi, stopT, hold, fo, fr, fa, fp, mo);
+}
+function updateSmokeFx() {      // every frame: settings -> shader uniforms (a part that is switched off simply sends 0)
+  const F = SMOKE_FX, u = poolNormal.mat.uniforms, N = F.noise, W = F.warp, D = F.dens;
+  u.uTime.value = simClock;
+  u.uNoise.value = N.on ? 1 : 0; u.uNScale.value = N.scale; u.uNAmt.value = N.amount; u.uHard.value = N.hard; u.uErode.value = N.erode; u.uOct.value = N.oct;
+  u.uWarp.value = N.on && W.on ? 1 : 0; u.uWAmt.value = W.amount; u.uWScale.value = W.scale; u.uFlow.value = W.flow;
+  u.uDens.value = D.on ? D.amount : 0; u.uThin.value = D.on ? D.thin : 0; u.uDenseCol.value.set(D.color);
 }
 function rndVec() { const v = new V3(Math.random() * 2 - 1, Math.random() * 2 - 1, Math.random() * 2 - 1); return v.lengthSq() > 1e-4 ? v.normalize() : v.set(0, 1, 0); }
 
@@ -5856,8 +5941,6 @@ function createShip(o) {
   }
   const t = s.thr, rearZ = t.c.z - t.h.z;
   s.engLocal = new V3(t.c.x, t.c.y, rearZ);
-  s.plateMat = new THREE.MeshBasicMaterial({ color: 0xcff1ff, side: THREE.DoubleSide });
-  s.plate = new THREE.Mesh(planeGeo, s.plateMat); s.plate.scale.set(t.h.x * 2 * 0.8, t.h.y * 2 * 0.8, 1); s.plate.position.set(t.c.x, t.c.y, rearZ - 0.01 * sc); s.group.add(s.plate);
   const tmat = new THREE.MeshStandardMaterial({ color: 0x3e4756, roughness: 0.5, metalness: 0.4 }); patchHighlight(tmat, s.hlU);
   s.thrMat = tmat;
   const tbox = new THREE.Mesh(unitBox, tmat);
@@ -5865,8 +5948,7 @@ function createShip(o) {
   s.xrayMat = makeXrayMat(s.hlU); s.xray = [];      // highlight sweep: see-through copies of every cuboid
   for (const m of s.meshes.concat([tbox])) { const x = new THREE.Mesh(unitBox, s.xrayMat); x.position.copy(m.position); x.scale.copy(m.scale); x.visible = false; x.renderOrder = 5; x.raycast = () => {}; s.group.add(x); s.xray.push(x); }
   s.engW = Math.max(t.h.x, t.h.y) * 2;
-  s.glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: soft, color: 0x9fe6ff, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, opacity: 0.85 }));
-  s.glow.scale.setScalar(s.engW * 2.6); s.glow.position.set(t.c.x, t.c.y, rearZ - s.engW * 0.25); s.group.add(s.glow);
+  makeEngineFx(s, rearZ);
   s.beacon = new THREE.Sprite(new THREE.SpriteMaterial({ map: ringTex, color: col, transparent: true, depthTest: false, sizeAttenuation: false, fog: false }));
   s.beacon.scale.set(0.035, 0.035, 1); s.beacon.renderOrder = 9; s.beacon.position.set(0, s.cy, 0); s.group.add(s.beacon);
   s.label = textSprite(360, 48, col, 24); s.label.scale.set(0.2, 0.03, 1); s.label.center.set(-0.09, 0.5); s.label.position.set(0, s.cy, 0); s.group.add(s.label);
@@ -6052,6 +6134,77 @@ function stepShips(dt) {
     }
     const yr = (s.group.rotation.y - s.prevYaw) / dt; s.prevYaw = s.group.rotation.y; s.yawRate += (yr - s.yawRate) * Math.min(1, dt * 3);
     s.group.updateMatrixWorld(true);
+  }
+}
+
+// ═════════════ SHIP ENGINES: core, outer halo, distant glow, flicker, ignition flash + pulse (the trail is separate) ═════════════
+// Sizes (×) are multiples of the engine width; px values are screen pixels. "Match" takes the ship's hue at the lightness of the reference colour.
+const ENGINE = {
+  coreMatch: false, coreColor: '#ffffff', coreBright: 3, coreSize: 0.7, coreThick: 4, coreGap: 0.1,
+  haloMatch: true, haloColor: '#b8e6ff', haloBright: 0.4, haloSize: 6,
+  farMatch: true, farColor: '#71b7f9', farBright: 0.6, farSize: 15, farPx: 30,
+  flickOn: true, flickRange: 7, flickGlow: 0.4, flickCore: 0.05,
+  ignOn: true, flashMatch: true, flashColor: '#dbf9ff', flashBright: 0.6, flashSize: 1, flashPx: 1, flashMs: 50,
+  pulseMatch: true, pulseColor: '#6fd0ff', pulseBright: 1, pulseSize: 17, pulsePx: 60, pulseMs: 1500
+};
+const pulseTex = radialTex([[0, 0], [0.68, 0], [0.82, 0.3], [0.9, 1], [1, 0]]);
+const _eRef = {}, _eShip = {}, _eCol = new THREE.Color(), _eP = new V3();
+function engTint(s, k, mat) {                       // colour and brightness of one effect (brightness above 1 over-drives the colour)
+  const c = mat.color.set(ENGINE[k + 'Color']), b = ENGINE[k + 'Bright'];
+  if (ENGINE[k + 'Match']) { c.getHSL(_eRef); _eCol.set(s.col).getHSL(_eShip); c.setHSL(_eShip.h, Math.min(_eShip.s, _eRef.s), _eRef.l); }
+  c.multiplyScalar(Math.max(1, b)); return Math.min(1, b);
+}
+function makeEngineFx(s, rearZ) {
+  const spr = map => new THREE.Sprite(new THREE.SpriteMaterial({ map, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }));
+  const core = new THREE.Mesh(unitBox, new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false }));
+  const F = s.eng = { rearZ, core, halo: spr(soft), far: spr(soft), flash: spr(soft), pulse: spr(pulseTex), t: 0, moving: false, idle: 0, age: 1e9 };
+  F.halo.material.color.set('#b8e6ff'); s.glow = F.halo;          // s.glow also lights the gas clouds
+  F.flash.visible = F.pulse.visible = false;
+  s.group.add(core, F.halo, F.far, F.flash); scene.add(F.pulse);   // the pulse stays where the ship started
+}
+function stepEngineFx(dt) {
+  const pxK = 2 * Math.tan(camera.fov * Math.PI / 360) / innerHeight, rdt = dt > 0 ? dt / simSpeed : 0;   // real seconds, frozen while paused
+  for (const s of ships) {
+    const F = s.eng, W = s.engW, L = s.destroyed ? 0 : s.engLevel;
+    F.t += rdt;
+    let ignite = false;
+    if (dt > 0) {
+      const moving = Math.hypot(s.vx, s.vz) > 0 && L > 0.003;
+      ignite = moving && !F.moving && F.idle > 0.3;
+      F.idle = moving ? 0 : F.idle + rdt; F.moving = moving;
+    }
+    F.age = ignite ? 0 : F.age + rdt;
+
+    // flicker: dark → bright → dark once per flickRange seconds; the set values are the bright peak
+    const dark = ENGINE.flickOn ? 0.5 + 0.5 * Math.cos(2 * Math.PI * F.t / ENGINE.flickRange + s.id) : 0;
+    const glowK = 1 - ENGINE.flickGlow * dark, coreK = 1 - ENGINE.flickCore * dark;
+    const z = F.rearZ - ENGINE.coreGap * W;
+    const dist = camera.position.distanceTo(_eP.set(s.engLocal.x, s.engLocal.y, z).applyQuaternion(s.group.quaternion).add(s.group.position));
+    const px = pxK * dist;
+
+    const side = Math.max(1e-3, W * ENGINE.coreSize * coreK), depth = Math.max(1e-3, ENGINE.coreThick * px);
+    F.core.scale.set(side, side, depth); F.core.position.set(s.engLocal.x, s.engLocal.y, z - depth / 2);
+    F.core.material.opacity = engTint(s, 'core', F.core.material) * L;
+
+    const place = (o, size) => { o.position.set(s.engLocal.x, s.engLocal.y, z - depth); o.scale.setScalar(Math.max(1e-3, size)); };
+    place(F.halo, W * ENGINE.haloSize); F.halo.material.opacity = engTint(s, 'halo', F.halo.material) * L * glowK;
+    place(F.far, Math.max(W * ENGINE.farSize, ENGINE.farPx * px)); F.far.material.opacity = engTint(s, 'far', F.far.material) * L * glowK;
+    F.core.visible = F.halo.visible = F.far.visible = L > 0.003;
+
+    const ms = F.age * 1000, on = ENGINE.ignOn && L > 0.003;
+    F.flash.visible = on && ms < ENGINE.flashMs;
+    if (F.flash.visible) {
+      place(F.flash, Math.max(W * ENGINE.flashSize, ENGINE.flashPx * px));
+      F.flash.material.opacity = engTint(s, 'flash', F.flash.material) * (1 - ms / ENGINE.flashMs);
+    }
+    if (ignite) F.pulse.position.set(s.engLocal.x, s.engLocal.y, z).applyQuaternion(s.group.quaternion).add(s.group.position);
+    const q = ms / ENGINE.pulseMs;
+    F.pulse.visible = on && q < 1 && s.group.visible;
+    if (F.pulse.visible) {
+      const full = Math.max(W * ENGINE.pulseSize, ENGINE.pulsePx * pxK * camera.position.distanceTo(F.pulse.position));
+      F.pulse.scale.setScalar(Math.max(1e-3, full * (1 - (1 - q) * (1 - q))));      // fast at first, then easing out
+      F.pulse.material.opacity = engTint(s, 'pulse', F.pulse.material) * (1 - q);
+    }
   }
 }
 
@@ -6306,7 +6459,7 @@ function stepTrails(dt) {
     drawTrail(s, head, emit);
   }
   stepBlind(dt);
-  for (const s of ships) { s.glow.material.opacity = 0.85 * s.engLevel * (0.85 + 0.15 * Math.sin(performance.now() * 0.02 + s.id)); s.plateMat.color.setRGB(0.81 * s.engLevel + 0.1, 0.95 * s.engLevel + 0.1, s.engLevel + 0.1); }
+  stepEngineFx(dt);
 }
 
 // ═════════════ DAMAGE: decals, holes, rays, smoke ═════════════
@@ -6718,7 +6871,7 @@ function emitOne(E, wp, at, dir, k, i, n, ph) {            // one particle or sm
   } else vel = launchCone(dir, E.cone).multiplyScalar(v0);
   const plan = (tgt || (path && !sm)) ? motionPlan(v0, D, mot) : null, T = plan ? plan.T : 0, mo = plan ? plan.mo : undefined;
   if (sm) {
-    const [c0, c1] = smokeRand(E.color, E.color2, E.colRand);
+    const [c0, c1] = smokeRand(E.color, E.color2, 0);      // smoke emitters: no random colour shift (the setting was removed)
     const s = cx ? sz0 : sz0 * rndF(E.randSize), grow = s * E.grow * rndF(E.randSize);      // contact / exit puffs start at a fixed size and only their end size varies
     if (path) spawn(pos, vel, s * 0.4, grow, life, c0, false, E.opacity, 0, 0, c1, 0, 0.1, 0, 0);       // no distance target: the puff keeps its speed for its whole life
     else if (!tgt) spawn(pos, vel, s * 0.4, grow, life, c0, false, E.opacity, E.drag, E.lift * k, c1);
@@ -7673,6 +7826,24 @@ $('projNew').addEventListener('click', () => {
   const chk = (label, key) => { const l = document.createElement('label'); l.className = 'opt'; l.innerHTML = '<input type="checkbox"> ' + label; const i = l.querySelector('input'); i.checked = SMOKE_LIT[key]; i.addEventListener('change', () => { SMOKE_LIT[key] = i.checked; i.blur(); }); box.append(l); };
   chk('Light the smoke puffs', 'on'); chk('Light flashes affect smoke', 'flashes'); chk('Projectile light affects smoke', 'proj');
   cfgRow(box, 'Smoke lighting strength', '', 0, 4, 0.05, () => SMOKE_LIT.gain, v => { SMOKE_LIT.gain = v; }); }
+
+{ const box = $('smokeFxCfg'), F = SMOKE_FX;
+  const chk = (parent, label, obj, key = 'on') => { const l = document.createElement('label'); l.className = 'opt'; l.innerHTML = '<input type="checkbox"> ' + label; const i = l.querySelector('input'); i.checked = obj[key]; i.addEventListener('change', () => { obj[key] = i.checked; i.blur(); }); parent.append(l); };
+  const sec = (title, tip) => { const d = document.createElement('details'); d.innerHTML = '<summary>' + title + '</summary>' + (tip ? '<p class="tip">' + tip + '</p>' : ''); box.append(d); return d; };
+  const row = (d, obj, key, label, unit, min, max, step) => cfgRow(d, label, unit, min, max, step, () => obj[key], v => { obj[key] = v; });
+  row(box, F, 'life', 'Smoke lifetime (how long it stays on the field)', '×', 0.3, 8, 0.1);
+  let d = sec('1 · Ragged edges and holes (noise)', 'A noise pattern cuts the round puff into wisps and gaps; it erodes as the puff ages.'); chk(d, 'On', F.noise);
+  row(d, F.noise, 'scale', 'Noise scale', '', 0.5, 8, 0.1); row(d, F.noise, 'amount', 'Noise amount', '', 0, 1, 0.05); row(d, F.noise, 'hard', 'Edge hardness', '', 0, 1, 0.05); row(d, F.noise, 'erode', 'Erosion over life', '', 0, 1, 0.05); row(d, F.noise, 'oct', 'Detail (octaves)', '', 1, 5, 1);
+  d = sec('2 · Rotation'); chk(d, 'On', F.rot); row(d, F.rot, 'spin', 'Spin speed', 'rad/s', 0, 3, 0.05);
+  d = sec('3 · Flow inside the puffs (warp)', 'Needs the noise (1).'); chk(d, 'On', F.warp);
+  row(d, F.warp, 'amount', 'Warp amount', '', 0, 1, 0.05); row(d, F.warp, 'scale', 'Warp scale', '', 0.1, 4, 0.05); row(d, F.warp, 'flow', 'Flow speed', '', 0, 2, 0.05);
+  d = sec('4a · Vortex motion', 'A swirling flow field carries the puffs: tendrils and eddies.'); chk(d, 'On', F.vortex);
+  row(d, F.vortex, 'strength', 'Strength', 'sizes/s', 0, 2, 0.05); row(d, F.vortex, 'scale', 'Vortex size', '× puff size', 0.3, 4, 0.1); row(d, F.vortex, 'speed', 'Evolution speed', '', 0, 3, 0.05);
+  d = sec('4b · More, smaller puffs', 'Each puff is spawned as several smaller ones. Costs a little performance.'); chk(d, 'On', F.dense);
+  row(d, F.dense, 'count', 'Puffs per puff', '×', 1, 6, 0.5); row(d, F.dense, 'size', 'Puff size', '×', 0.2, 1.5, 0.05); row(d, F.dense, 'op', 'Opacity', '×', 0.2, 1.5, 0.05); row(d, F.dense, 'scatter', 'Scatter', '', 0, 1.5, 0.05);
+  d = sec('5 · Colour by density'); chk(d, 'On', F.dens); row(d, F.dens, 'amount', 'Dense tint amount', '', 0, 1, 0.05); row(d, F.dens, 'color', 'Dense tint colour', 'color'); row(d, F.dens, 'thin', 'Lighter thin edges', '', 0, 1, 0.05);
+  d = sec('6 · Fade and growth curves'); chk(d, 'On', F.curve);
+  row(d, F.curve, 'fadeIn', 'Fade-in time', 's', 0, 1, 0.01); row(d, F.curve, 'fade', 'Fade-out curve (1 = linear)', '', 0.1, 4, 0.05); row(d, F.curve, 'grow', 'Growth curve (1 = linear, higher = fast then slow)', '', 1, 5, 0.1); }
 
 // ═════════════ ASTEROID FIELDS (Map → Asteroid field) ═════════════
 // A field is a logical circle filled with decorative single-cuboid asteroids (one InstancedMesh per size class, positions kept in the field's own frame, so moving the
@@ -8968,7 +9139,7 @@ function vanishShip(o, C) {
   let mn = 1e9, mx = -1e9;
   for (const b of parts) for (const sx of [-1, 1]) for (const sy of [-1, 1]) for (const sz of [-1, 1]) { const d = axis.x * (b.c.x + sx * b.h.x) + axis.y * (b.c.y + sy * b.h.y) + axis.z * (b.c.z + sz * b.h.z); mn = Math.min(mn, d); mx = Math.max(mx, d); }
   const U = makeDisU(axis, mn, mx, clamp(DC.rxDzCells, 2, 24) / (2 * o.Rb));
-  for (const [m, dbl] of [[o.hullMat, true], [o.thrMat, true], [o.plateMat, false], [o.edgeMat, false]]) patchDissolve(m, U, dbl);
+  for (const [m, dbl] of [[o.hullMat, true], [o.thrMat, true], [o.edgeMat, false]]) patchDissolve(m, U, dbl);
   const col = o.hullMat.color.clone().multiplyScalar(0.8), vol = parts.reduce((t, b) => t + b.h.x * b.h.y * b.h.z, 0);
   o.vanish = { U, hole: false };
   startDis({ U, T: Math.max(0.1, DC.rxDzFade), R: o.Rb, C: C.clone(), at: shipCenter(o, new V3()), col, dustCol: '#8d949c', pieceSize: o.Rb * 0.05, nPieces: Math.round(170 * DC.rxDzPieces), nDust: Math.round(240 * DC.rxDzDust), baseHalo: 36, haloSize: o.Rb * 0.22, pDone: 0, dDone: 0, sDone: 0,
@@ -9067,7 +9238,7 @@ function syncBtns(s) {
 }
 function setHullFade(s, h, add) {      // 1 = solid, 0 = gone. While the ball forms the hull is drawn additively, so over the white ball it just merges into the light
   const t = h < 0.999 || !!add, bl = add ? THREE.AdditiveBlending : THREE.NormalBlending;
-  for (const m of [s.hullMat, s.thrMat, s.plateMat]) { if (m.transparent !== t || m.blending !== bl) { m.transparent = t; m.blending = bl; m.needsUpdate = true; } m.opacity = h; m.depthWrite = !t; }
+  for (const m of [s.hullMat, s.thrMat]) { if (m.transparent !== t || m.blending !== bl) { m.transparent = t; m.blending = bl; m.needsUpdate = true; } m.opacity = h; m.depthWrite = !t; }
   const em = s.edgeMat; if (em.blending !== bl) { em.blending = bl; em.needsUpdate = true; } em.opacity = 0.45 * h * h;
 }
 function makeRxHole(s, pL, nL, bi, ax) {
@@ -9832,7 +10003,7 @@ function removeShip(s) {
   for (const o of ships) if (o.attackTarget === s) o.attackTarget = null;
   s.removed = true; clearTarget(s); repairShip(s); endBlastsOf(s); clearWreck(s); clearFlyers(s);
   if (s.dzViz) { for (const l of s.dzViz) { scene.remove(l); l.material.dispose(); } s.dzViz = null; }
-  scene.remove(s.group, s.hlGlow, s.atkLine, s.atkLbl, s.reticle, s.moveLine, s.wreck.group); s.atkLbl.material.map.dispose(); s.atkLbl.material.dispose(); disposeRibbon(s.ribbon.rb); s.hullMat.dispose(); s.edgeMat.dispose(); s.thrMat.dispose(); s.xrayMat.dispose(); s.shield.mat.dispose(); scene.remove(s.trailFx.mark); s.trailFx.mark.material.dispose(); s.haloIn.material.dispose(); s.haloOut.material.dispose(); for (const f of s.shield.flashes) f.spr.material.dispose();
+  scene.remove(s.group, s.hlGlow, s.atkLine, s.atkLbl, s.reticle, s.moveLine, s.wreck.group); s.atkLbl.material.map.dispose(); s.atkLbl.material.dispose(); disposeRibbon(s.ribbon.rb); s.hullMat.dispose(); s.edgeMat.dispose(); s.thrMat.dispose(); s.xrayMat.dispose(); s.shield.mat.dispose(); scene.remove(s.eng.pulse); for (const o of [s.eng.core, s.eng.halo, s.eng.far, s.eng.flash, s.eng.pulse]) o.material.dispose(); scene.remove(s.trailFx.mark); s.trailFx.mark.material.dispose(); s.haloIn.material.dispose(); s.haloOut.material.dispose(); for (const f of s.shield.flashes) f.spr.material.dispose();
   ships.splice(ships.indexOf(s), 1); s.card.remove();
 }
 // spawn controls
@@ -9878,6 +10049,29 @@ const trailBox = $('trailCfg');
   num('startBright', 'Flash intensity', '', 0, 3, 0.05); num('startSize', 'Flash size', '×', 1, 30, 0.5); num('startPx', 'Flash min size on screen', 'px', 0, 200, 2); num('startMs', 'Flash duration', 'ms', 50, 3000, 10);
 }
 $('trailOn').addEventListener('change', e => { trailCfg.on = e.target.checked; if (!trailCfg.on) for (const s of ships) s.ribbon.S.length = 0; e.target.blur(); });
+{ // ship engine settings
+  const box = $('engCfg');
+  const head = t => { const e = document.createElement('label'); e.className = 'lbl'; e.textContent = t; box.append(e); };
+  const check = (key, text) => {
+    const l = document.createElement('label'); l.className = 'opt'; const c = document.createElement('input'); c.type = 'checkbox'; c.checked = ENGINE[key];
+    c.addEventListener('change', () => { ENGINE[key] = c.checked; c.blur(); }); l.append(c, ' ' + text); box.append(l);
+  };
+  const colour = k => {
+    check(k + 'Match', 'Match ship colour');
+    const row = document.createElement('div'); row.className = 'row'; row.style.gridTemplateColumns = '1fr 92px';
+    const l = document.createElement('label'); l.textContent = 'Colour (when not matching)';
+    const c = document.createElement('input'); c.type = 'color'; c.value = ENGINE[k + 'Color'];
+    c.addEventListener('input', () => { ENGINE[k + 'Color'] = c.value; }); c.addEventListener('change', () => c.blur());
+    row.append(l, c); box.append(row);
+  };
+  const num = (key, label, unit, min, max, step) => astRow(box, label, unit, min, max, step, () => ENGINE[key], v => { ENGINE[key] = Math.min(max, Math.max(min, v)); });
+  head('Engine core'); colour('core'); num('coreBright', 'Brightness', '', 0, 6, 0.05); num('coreSize', 'Size', '×', 0.05, 3, 0.05); num('coreThick', 'Thickness', 'px', 0, 30, 0.5); num('coreGap', 'Gap from hull', '×', 0, 2, 0.05);
+  head('Engine outer halo'); colour('halo'); num('haloBright', 'Brightness', '', 0, 3, 0.05); num('haloSize', 'Size', '×', 0, 30, 0.5);
+  head('Distant engine glow'); colour('far'); num('farBright', 'Brightness', '', 0, 3, 0.05); num('farSize', 'Size', '×', 0, 60, 0.5); num('farPx', 'Min size on screen', 'px', 0, 200, 1);
+  head('Engine flicker'); check('flickOn', 'Enabled'); num('flickRange', 'Range (dark-bright-dark cycle)', 's', 0.1, 60, 0.1); num('flickGlow', 'Glow brightness', '', 0, 1, 0.01); num('flickCore', 'Core size', '', 0, 1, 0.01);
+  head('Engine ignition flash'); check('ignOn', 'Enabled (flash and pulse)'); colour('flash'); num('flashBright', 'Intensity', '', 0, 3, 0.05); num('flashSize', 'Size', '×', 0, 30, 0.5); num('flashPx', 'Min size on screen', 'px', 0, 200, 1); num('flashMs', 'Duration', 'ms', 10, 3000, 10);
+  head('Ignition pulse (expanding ring)'); colour('pulse'); num('pulseBright', 'Intensity', '', 0, 3, 0.05); num('pulseSize', 'Size', '×', 0, 60, 0.5); num('pulsePx', 'Min size on screen', 'px', 0, 300, 2); num('pulseMs', 'Duration', 'ms', 50, 5000, 50);
+}
 const hlBox = $('hlCfg');
 for (const [key, label, min, max, step] of [['interval', 'Repeat every (s)', 1, 60, 0.5], ['dur', 'Sweep duration (s)', 0.3, 8, 0.1], ['width', 'Line width (× ship length)', 0.01, 0.3, 0.01], ['trail', 'Glow behind the line (× length)', 0, 1, 0.05], ['strength', 'Brightness', 0.1, 8, 0.05], ['rim', 'Silhouette edge boost', 0, 3, 0.1], ['minPx', 'Min line width (screen px)', 0, 20, 0.5], ['bloom', 'Bloom intensity', 0, 3, 0.05], ['bloomSize', 'Bloom size (× ship cross-section)', 0.5, 4, 0.1], ['bloomMinPx', 'Bloom min size (screen px)', 0, 150, 1], ['xray', 'See-through fill (through rocks)', 0, 2, 0.05], ['xrayLine', 'See-through line brightness', 0, 3, 0.05]]) {
   const row = document.createElement('div'); row.className = 'row';
@@ -10049,7 +10243,7 @@ function exportJSON(name, data) {
 const EXPORTS = {
   lighting: () => ({ light: Object.assign({}, LIGHT), asteroidLook: Object.assign({}, ROCK) }),
   crafts: () => ({ spawnForm: { formula: +$('spForm').value, sizeClass: +$('spCls').value, cuboids: +$('spN').value, weapon: $('spWpn').value, seed: $('spSeed').value },
-    engineTrails: Object.assign({}, trailCfg), visualHighlighting: Object.assign({}, HL), shields: Object.assign({}, SH),
+    engines: Object.assign({}, ENGINE), engineTrails: Object.assign({}, trailCfg), visualHighlighting: Object.assign({}, HL), shields: Object.assign({}, SH),
     ships: ships.map(s => ({ name: s.name, class: CLS_NAME[s.cls], cls: s.cls, formula: s.formula, cuboids: s.N, weapon: s.weapon, seed: s.seed, colour: s.col,
       x: +s.x.toFixed(2), z: +s.z.toFixed(2), yaw: +s.group.rotation.y.toFixed(4), speed: s.speed, accel: s.accel, trail: s.trail, shield: s.shieldOn, shieldPenetration: s.shieldPenPct, destroyed: s.destroyed })) }),
   camera: () => ({ view: viewSel.value, engagementVariant: $('engVar').value, fov: Object.assign({}, fovBy), cameraSpeed: speedMul, timeScale: simSpeed, kappa: Object.assign({}, KCFG),
@@ -10456,6 +10650,7 @@ function tick(now) {
   const lensOn = updateLens();                                                   // distortion spheres: the lens pass only runs while one is alive
   if (bloomPass) { bloomPass.enabled = bloom.on; }
   routeFlashLights();                                                            // strongest flashes -> the fixed pool of real lights (after every step that animates them)
+  updateSmokeFx();
   if (composer && (bloom.on || lensOn)) composer.render(); else renderer.render(scene, camera);
   perfStep(now, performance.now() - cpu0);
 }

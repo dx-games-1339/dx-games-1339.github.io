@@ -1,0 +1,28 @@
+{
+  "format": "sts-role-situations",
+  "version": 1,
+  "role": "frontline",
+  "defaults": { "craft": { "equipment": ["c1_cannon", "c1_shield", "c1_reactor"] } },
+  "situations": [
+    {
+      "name": "even fight",
+      "ships": [
+        { "id": "e1", "side": "enemy", "at": [800, 0], "equipment": ["c1_cannon", "c1_shield", "c1_reactor"] }
+      ],
+      "expect": [
+        { "winner": "engage" },
+        { "goal": "engage", "beats": "withdraw" }
+      ]
+    },
+    {
+      "name": "outnumbered, shield low",
+      "craft": { "shield": 0.2 },
+      "ships": [
+        { "id": "e1", "side": "enemy", "at": [600, 0], "hull": "bastion", "equipment": ["c1_large_cannon"] },
+        { "id": "e2", "side": "enemy", "at": [600, 120], "hull": "raptor", "equipment": ["c1_medium_cannon"] }
+      ],
+      "shots": [{ "from": "e1", "to": "self", "ago": 2 }],
+      "expect": [{ "goal": "withdraw", "beats": "engage", "by": 10 }]
+    }
+  ]
+}

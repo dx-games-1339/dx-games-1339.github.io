@@ -1,3 +1,5 @@
+# ALL FILES OUTDATED, only the STS is up-to-date. This is a running version, source codes are here: https://github.com/dx-games-1339/starships-arena 
+
 # Space Tactical Simulator
 
 A tactical space combat game that runs in the browser. Build a fleet within a points budget, give each craft a role, deploy the fleet on a map, then watch the two sides fight on their own. Plain HTML, CSS and JavaScript: no build step, no install. The 3D view uses [three.js](https://threejs.org/) r128, loaded from a CDN.
